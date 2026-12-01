@@ -1,0 +1,232 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>TikTok Channel Interaction Tracker</title>
+  <link rel="stylesheet" href="/static/styles.css" />
+</head>
+<body>
+  <div class="app-shell">
+    <!-- Header -->
+    <header class="topbar">
+      <div class="brand">
+        <div class="brand-icon">TT</div>
+        <div>
+          <h1>TikTok Channel Interaction Tracker</h1>
+          <p class="subtitle">Kiểm tra Views, Comments, Shares &amp; Saves nhiều kênh theo khoảng thời gian và xuất báo cáo Excel (.xlsx)</p>
+        </div>
+      </div>
+      <div class="topbar-right">
+        <span id="tokenBadge" class="badge badge-muted">Đang kiểm tra token...</span>
+        <select id="historySelect" class="select-compact hidden" title="Lịch sử các lần kiểm tra trong phiên"></select>
+      </div>
+    </header>
+
+    <!-- Config Form Card -->
+    <section class="card">
+      <div class="config-grid">
+        <!-- Left: Channels -->
+        <div class="field-group">
+          <div class="label-row">
+            <label for="channelsInput">Danh sách kênh TikTok</label>
+            <span id="channelCountBadge" class="badge badge-info">0 kênh hợp lệ</span>
+          </div>
+          <textarea
+            id="channelsInput"
+            rows="8"
+            placeholder="Nhập mỗi dòng 1 kênh (hỗ trợ @username, username, hoặc link TikTok)&#10;Ví dụ:&#10;@kenh_tiktok_1&#10;kenh_tiktok_2&#10;https://www.tiktok.com/@kenh_tiktok_3"
+          ></textarea>
+          <div class="helper-row">
+            <label class="btn btn-ghost btn-sm file-btn">
+              📂 Nhập từ file (.txt / .csv)
+              <input id="channelFileInput" type="file" accept=".txt,.csv" hidden />
+            </label>
+            <button id="clearChannelsBtn" type="button" class="btn btn-ghost btn-sm">Xóa danh sách</button>
+            <span class="hint">Tự động lọc trùng &amp; chuẩn hóa link</span>
+          </div>
+        </div>
+
+        <!-- Right: Timeframe & Options -->
+        <div class="field-group">
+          <label>Khoảng thời gian đăng bài cần kiểm tra</label>
+          <div class="preset-row" id="datePresets">
+            <button type="button" class="chip" data-days="7">7 ngày</button>
+            <button type="button" class="chip" data-days="14">2 tuần</button>
+            <button type="button" class="chip active" data-days="28">4 tuần</button>
+            <button type="button" class="chip" data-days="30">30 ngày</button>
+            <button type="button" class="chip" data-days="this_month">Tháng này</button>
+          </div>
+
+          <div class="two-col">
+            <div>
+              <label for="startDate" class="sub-label">Từ ngày</label>
+              <input id="startDate" type="date" />
+            </div>
+            <div>
+              <label for="endDate" class="sub-label">Đến ngày</label>
+              <input id="endDate" type="date" />
+            </div>
+          </div>
+
+          <div class="two-col">
+            <div>
+              <label for="maxPosts" class="sub-label">Số bài tối đa / kênh</label>
+              <input id="maxPosts" type="number" min="1" max="200" value="50" />
+            </div>
+            <div>
+              <label for="concurrency" class="sub-label">Luồng chạy song song (1–5)</label>
+              <input id="concurrency" type="number" min="1" max="5" value="3" />
+            </div>
+          </div>
+
+          <details id="tokenOverrideBox" class="token-details">
+            <summary>APIFY_TOKEN tùy chỉnh (bỏ trống nếu đã có trong .env)</summary>
+            <input id="tokenOverride" type="password" placeholder="apify_api_..." autocomplete="off" />
+          </details>
+
+          <div class="action-row">
+            <button id="startBtn" type="button" class="btn btn-primary">
+              🚀 Bắt đầu kiểm tra
+            </button>
+            <button id="cancelBtn" type="button" class="btn btn-danger hidden">
+              ⏹ Dừng kiểm tra
+            </button>
+          </div>
+          <div id="formError" class="alert-error hidden"></div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Live Progress Card -->
+    <section id="progressCard" class="card hidden">
+      <div class="progress-header">
+        <div>
+          <strong id="progressTitle">Đang kiểm tra...</strong>
+          <span id="progressMeta" class="muted"></span>
+        </div>
+        <div class="progress-right">
+          <span id="progressPercent" class="percent-text">0%</span>
+        </div>
+      </div>
+      <div class="progress-track">
+        <div id="progressBar" class="progress-fill" style="width: 0%"></div>
+      </div>
+      <div id="activeChannelsRow" class="active-channels"></div>
+      <details open class="log-details">
+        <summary>Nhật ký chạy realtime</summary>
+        <div id="logBox" class="log-box"></div>
+      </details>
+    </section>
+
+    <!-- Results Card -->
+    <section id="resultsSection" class="hidden">
+      <div class="results-toolbar">
+        <div>
+          <h2 class="section-title">Kết quả kiểm tra</h2>
+          <p id="reportMetaText" class="subtitle"></p>
+        </div>
+        <button id="exportExcelBtn" type="button" class="btn btn-success">
+          📥 Tải báo cáo Excel (.xlsx)
+        </button>
+      </div>
+
+      <!-- KPI Cards -->
+      <div class="kpi-grid">
+        <div class="kpi-card">
+          <span class="kpi-label">Kênh đã kiểm tra</span>
+          <strong id="kpiChannels" class="kpi-value">0</strong>
+          <span id="kpiChannelsSub" class="kpi-sub"></span>
+        </div>
+        <div class="kpi-card">
+          <span class="kpi-label">Tổng bài đăng</span>
+          <strong id="kpiPosts" class="kpi-value">0</strong>
+          <span id="kpiPostsSub" class="kpi-sub"></span>
+        </div>
+        <div class="kpi-card">
+          <span class="kpi-label">Tổng Views</span>
+          <strong id="kpiViews" class="kpi-value">0</strong>
+          <span id="kpiViewsSub" class="kpi-sub"></span>
+        </div>
+        <div class="kpi-card">
+          <span class="kpi-label">Tổng Comments</span>
+          <strong id="kpiComments" class="kpi-value">0</strong>
+          <span id="kpiCommentsSub" class="kpi-sub"></span>
+        </div>
+        <div class="kpi-card accent">
+          <span class="kpi-label">Tổng Shares + Saves</span>
+          <strong id="kpiShareSave" class="kpi-value">0</strong>
+          <span id="kpiShareSaveSub" class="kpi-sub"></span>
+        </div>
+      </div>
+
+      <!-- Tabs + Tables -->
+      <div class="card table-card">
+        <div class="tabs-bar">
+          <div class="tabs">
+            <button type="button" class="tab active" data-tab="channels">📊 Tổng hợp theo kênh (<span id="tabChannelsCount">0</span>)</button>
+            <button type="button" class="tab" data-tab="posts">🎬 Chi tiết từng Post (<span id="tabPostsCount">0</span>)</button>
+          </div>
+          <div class="table-filters">
+            <select id="postChannelFilter" class="select-compact hidden">
+              <option value="">Tất cả kênh</option>
+            </select>
+            <input id="searchInput" type="search" class="input-compact" placeholder="Tìm kênh hoặc nội dung..." />
+            <select id="sortSelect" class="select-compact"></select>
+          </div>
+        </div>
+
+        <!-- Channels Table -->
+        <div id="channelsTab" class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>#</th>
+                <th>Kênh TikTok</th>
+                <th>Trạng thái</th>
+                <th class="num">Followers</th>
+                <th class="num">Số bài</th>
+                <th class="num">Tổng Views</th>
+                <th class="num">Likes</th>
+                <th class="num">Comments</th>
+                <th class="num">Shares</th>
+                <th class="num">Saves</th>
+                <th class="num">Share+Save</th>
+                <th class="num">TB Views</th>
+                <th class="num">Eng Rate</th>
+                <th>Top Post</th>
+              </tr>
+            </thead>
+            <tbody id="channelsTbody"></tbody>
+          </table>
+        </div>
+
+        <!-- Posts Table -->
+        <div id="postsTab" class="table-wrap hidden">
+          <table>
+            <thead>
+              <tr>
+                <th>#</th>
+                <th>Kênh</th>
+                <th>Ngày đăng</th>
+                <th>Nội dung / Caption</th>
+                <th class="num">Views</th>
+                <th class="num">Likes</th>
+                <th class="num">Comments</th>
+                <th class="num">Shares</th>
+                <th class="num">Saves</th>
+                <th class="num">Share+Save</th>
+                <th class="num">Eng Rate</th>
+                <th>Link</th>
+              </tr>
+            </thead>
+            <tbody id="postsTbody"></tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+  </div>
+
+  <script src="/static/app.js"></script>
+</body>
+</html>

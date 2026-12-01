@@ -1,141 +1,47 @@
-# TikTok → Apify → Google Sheet automation
+# TikTok Channel Interaction Tracker
 
-Weekly, hands-off TikTok analytics. Scrapes public data for a TikTok profile via
-the Apify `clockworks/tiktok-scraper` actor and appends it to an existing Google
-Sheet tracker. Runs on GitHub Actions — no laptop required.
+Local Web App kiểm tra tương tác bài đăng (Views, Likes, Comments, Shares, Saves) của nhiều kênh TikTok trong khoảng thời gian chỉ định qua Apify (`clockworks/tiktok-scraper`) và xuất báo cáo ra file Excel (`.xlsx`).
 
-> No personal data is committed: your Sheet ID and TikTok handle are supplied via
-> environment variables / GitHub repo Variables, so this repo is safe to make public.
+## Tính năng chính
 
-```
-Run A (my posts)  ──► Post Log     (new posts, deduped)
-                  ──► Weekly Log    (one aggregate row per week)
-Run B (hashtags)  ──► Trend Watch   (top videos, refreshed each run)
-```
+- Nhập hàng loạt kênh TikTok (`@username`, `username`, hoặc link `tiktok.com/@username`), hỗ trợ nhập từ file `.txt` / `.csv` và tự động lọc trùng.
+- Chọn khoảng ngày đăng bài (`7 ngày`, `2 tuần`, `4 tuần`, `30 ngày`, `Tháng này`, hoặc chọn `Từ ngày` → `Đến ngày`).
+- Chạy kiểm tra song song (`1–5` luồng) kèm thanh tiến trình, nhật ký realtime, nút dừng giữa chừng và cô lập lỗi theo từng kênh.
+- Xem trực tiếp bảng **Tổng hợp theo kênh** & **Chi tiết từng Post** (tìm kiếm, lọc theo kênh, sắp xếp).
+- Xuất báo cáo **Excel (`.xlsx`)** 1 click gồm 2 sheet:
+  - `Tong Hop Kenh`: thống kê theo kênh + dòng `TỔNG CỘNG` có công thức Excel (`SUM`, `MAX`).
+  - `Chi Tiet Posts`: danh sách chi tiết từng video kèm ngày đăng, thời điểm kiểm tra, tương tác và link TikTok.
 
-Private data (audience demographics, hourly heatmap, watch time) **can't** be
-scraped — keep refreshing the Audience tab manually from a TikTok Studio CSV
-export every month or so.
+## Cài đặt & Chạy
 
----
-
-## What it does each run
-
-- **Post Log** — appends any new videos from the last 14 days. Dedup uses the
-  `Link` column (the post URL) when present, otherwise `date + title` — the same
-  key the old CSV importer used, so nothing gets double-logged. New rows get
-  **Pillar / Hook Type dropdowns** attached automatically (suggestions, not
-  strict — see `tagging` in `config.yaml`) so they stay quick to tag.
-- **Weekly Log** — appends one aggregate row for the 7-day window ending on the
-  run date: Week Start/End, Week #, New Followers, Total Followers, Posts This
-  Week, Total Views/Likes/Comments/Shares, Avg Views/Post, and the week's Best
-  Performing Post + its views. Columns are matched by header name, so the order
-  and any extra columns don't matter.
-- **Trend Watch** — clears and rewrites a tab with the top hashtag videos
-  (sorted by views), surfacing trending sounds/formats to riff on.
-- **Dashboard** — fully rebuilt from Post Log + Weekly Log into four blocks:
-  Growth Momentum (followers + trend sparklines), Content Scoreboard (pillar
-  performance + top/recent posts), Brand-Pitch Snapshot (reach, engagement rate,
-  best week), and Posting Consistency (vs your 4–5/week target). Values are
-  computed in Python (locale-proof) and refresh each run; pillar stats use your
-  manual Pillar tags. The rebuild is best-effort — if it fails, the data sync
-  above is unaffected. Disable with `--skip-dashboard`.
-
-Manual/private columns (Pillar, Hook Type, FYP %, Profile Views, Notes) are left
-blank for you to fill — the script never overwrites them.
-
----
-
-## One-time setup
-
-### 1. Apify token
-Apify Console → **Settings → Integrations → API token**. Copy it.
-
-### 2. Google service account (so the script can write to the Sheet)
-1. [Google Cloud Console](https://console.cloud.google.com/) → create/select a project.
-2. **APIs & Services → Library** → enable **Google Sheets API**.
-3. **APIs & Services → Credentials → Create credentials → Service account**.
-4. Open the new service account → **Keys → Add key → JSON** → download the file.
-5. Open the JSON, copy the `client_email` value (looks like
-   `…@….iam.gserviceaccount.com`).
-6. Open your tracker sheet → **Share** → paste that email → give it **Editor** → Send.
-
-### 3. Tell it your sheet + handle
-- **Sheet ID** — the long string in your sheet's URL between `/d/` and `/edit`.
-- **Handle** — your TikTok username (without the `@`).
-
-Provide them as env vars / repo Variables: `SPREADSHEET_ID` and `TIKTOK_USERNAME`.
-(For a private repo you can instead just fill `spreadsheet_id` / `profile.username`
-straight into `config.yaml`.)
-
-### 4a. Run locally (to test)
 ```bash
-pip install -r requirements.txt
+python -m venv .venv
+.venv\Scripts\pip install -r requirements.txt
 cp .env.example .env
-# fill in APIFY_TOKEN, SPREADSHEET_ID, TIKTOK_USERNAME; put the JSON key next to
-# it as service_account.json
-python sync.py --dry-run     # scrape + report, writes nothing
-python sync.py               # the real thing
+# Điền APIFY_TOKEN vào file .env
+.venv\Scripts\python web_app.py
 ```
 
-### 4b. Run on GitHub Actions (the weekly automation)
-1. Push this folder to a GitHub repo.
-2. Repo **Settings → Secrets and variables → Actions**:
-   - **Secrets:** `APIFY_TOKEN`, and `GOOGLE_SERVICE_ACCOUNT_JSON` (paste the
-     **entire contents** of the downloaded JSON key file).
-   - **Variables:** `SPREADSHEET_ID`, `TIKTOK_USERNAME`.
-3. The workflow in `.github/workflows/weekly-sync.yml` runs every **Sunday
-   15:00 UTC (18:00 Finnish)**. Trigger it manually anytime from the **Actions**
-   tab (with an optional dry-run checkbox).
+Sau đó mở trình duyệt tại **http://127.0.0.1:8000**.
 
----
+## Cấu trúc thư mục
 
-## Configuration
+```text
+web_app.py                    # FastAPI server
+web/
+  index.html                  # Giao diện chính
+  styles.css                  # Styling
+  app.js                      # Logic frontend & polling realtime
+tiktok_apify/
+  channel_audit.py            # Cào nhiều kênh, lọc ngày, tổng hợp KPI
+  excel_report.py             # Tạo báo cáo .xlsx (openpyxl)
+  mapping.py                  # Chuẩn hóa dữ liệu trả về từ Apify
+tests/
+  test_channel_audit.py       # Unit tests
+```
 
-Everything tweakable lives in [`config.yaml`](config.yaml) — hashtags to track,
-how many videos per run, the date window, tab names. Edit, commit, push. No code
-changes needed.
+## Chạy test
 
 ```bash
-python sync.py --dry-run         # scrape, write nothing
-python sync.py --skip-trends     # Run A only (posts + weekly)
-python sync.py --skip-profile    # Run B only (hashtag scan)
-python sync.py --skip-dashboard  # don't rebuild the Dashboard tab
+.venv\Scripts\python -m unittest discover -s tests -v
 ```
-
----
-
-## Cost
-
-Pay-per-result on Apify. ~30 profile videos + ~80 hashtag videos ≈ **$0.40–0.50
-per week**, well inside Apify's free **$5/month** credit. Effective cost: **$0**.
-
----
-
-## Layout
-
-```
-config.yaml                  # all settings
-sync.py                      # entrypoint / orchestration
-tiktok_apify/
-  apify_runner.py            # triggers the actor, collects the dataset
-  mapping.py                 # raw scraper fields -> tracker fields
-  sheets.py                  # header-aware Google Sheet writer + dedup
-.github/workflows/
-  weekly-sync.yml            # the Sunday schedule
-```
-
-The sheet writer **detects the header row and maps columns by name at runtime**,
-so it works whether the Post Log is the v3 layout (headers on row 2, with a
-`Link` column) or the older flat layout — and survives minor tab edits.
-
-## Notes / limitations
-
-- Photo/carousel posts come back with an empty caption and `0s` duration. With
-  the `Link` column present, dedup still works perfectly (URL-based). On a sheet
-  with no `Link` column, two empty-caption posts on the *same day* would collide
-  on the dedup key — vanishingly rare, but worth knowing.
-- **Saves:** if the Post Log has no `Saves` column, the script adds one
-  automatically at the end of the header row (so nothing else shifts) and fills
-  it from then on. If you already have a `Saves` column anywhere, it's detected
-  by name and used as-is.
