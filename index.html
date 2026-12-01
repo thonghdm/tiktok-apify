@@ -4,7 +4,11 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>TikTok Channel Interaction Tracker</title>
-  <link rel="stylesheet" href="/static/styles.css" />
+  <link rel="stylesheet" href="./styles.css" />
+  <script defer src="https://cdn.jsdelivr.net/npm/exceljs@4.4.0/dist/exceljs.min.js"></script>
+  <script defer src="./apify-client.js"></script>
+  <script defer src="./excel-export.js"></script>
+  <script defer src="./app.js"></script>
 </head>
 <body>
   <div class="app-shell">
@@ -14,14 +18,42 @@
         <div class="brand-icon">TT</div>
         <div>
           <h1>TikTok Channel Interaction Tracker</h1>
-          <p class="subtitle">Kiểm tra Views, Comments, Shares &amp; Saves nhiều kênh theo khoảng thời gian và xuất báo cáo Excel (.xlsx)</p>
+          <p class="subtitle">Chạy 100% trên trình duyệt (GitHub Pages) — Kiểm tra Views, Comments, Shares &amp; Saves nhiều kênh và xuất Excel (.xlsx)</p>
         </div>
       </div>
       <div class="topbar-right">
-        <span id="tokenBadge" class="badge badge-muted">Đang kiểm tra token...</span>
+        <span id="tokenBadge" class="badge badge-warn">Chưa nhập APIFY_TOKEN</span>
         <select id="historySelect" class="select-compact hidden" title="Lịch sử các lần kiểm tra trong phiên"></select>
       </div>
     </header>
+
+    <!-- Token Bar -->
+    <section class="card token-card">
+      <div class="token-row">
+        <div class="token-input-wrap">
+          <label for="tokenInput" class="sub-label">Apify API Token (lấy tại Apify Console → Settings → Integrations)</label>
+          <div class="input-with-actions">
+            <input
+              id="tokenInput"
+              type="password"
+              placeholder="apify_api_xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
+              autocomplete="off"
+              spellcheck="false"
+            />
+            <button id="toggleTokenBtn" type="button" class="btn btn-ghost btn-sm" title="Hiện / Ẩn token">👁</button>
+            <button id="verifyTokenBtn" type="button" class="btn btn-ghost btn-sm">Kiểm tra token</button>
+            <button id="clearTokenBtn" type="button" class="btn btn-ghost btn-sm">Xóa</button>
+          </div>
+        </div>
+        <div class="token-meta">
+          <label class="checkbox-label">
+            <input id="rememberTokenChk" type="checkbox" checked />
+            <span>Lưu token trên trình duyệt này (localStorage)</span>
+          </label>
+          <span id="tokenVerifyMsg" class="hint-inline">Token chỉ lưu cục bộ trên máy bạn và gọi trực tiếp tới api.apify.com (không qua server trung gian).</span>
+        </div>
+      </div>
+    </section>
 
     <!-- Config Form Card -->
     <section class="card">
@@ -43,7 +75,7 @@
               <input id="channelFileInput" type="file" accept=".txt,.csv" hidden />
             </label>
             <button id="clearChannelsBtn" type="button" class="btn btn-ghost btn-sm">Xóa danh sách</button>
-            <span class="hint">Tự động lọc trùng &amp; chuẩn hóa link</span>
+            <span class="hint">Tự động lọc trùng &amp; lưu nháp</span>
           </div>
         </div>
 
@@ -80,9 +112,9 @@
             </div>
           </div>
 
-          <details id="tokenOverrideBox" class="token-details">
-            <summary>APIFY_TOKEN tùy chỉnh (bỏ trống nếu đã có trong .env)</summary>
-            <input id="tokenOverride" type="password" placeholder="apify_api_..." autocomplete="off" />
+          <details class="token-details">
+            <summary>Tùy chọn Actor Apify (mặc định: clockworks/tiktok-scraper)</summary>
+            <input id="actorIdInput" type="text" value="clockworks/tiktok-scraper" />
           </details>
 
           <div class="action-row">
@@ -119,7 +151,7 @@
       </details>
     </section>
 
-    <!-- Results Card -->
+    <!-- Results Section -->
     <section id="resultsSection" class="hidden">
       <div class="results-toolbar">
         <div>
@@ -226,7 +258,5 @@
       </div>
     </section>
   </div>
-
-  <script src="/static/app.js"></script>
 </body>
 </html>

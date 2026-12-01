@@ -1,0 +1,371 @@
+/**
+ * Browser-side Excel (.xlsx) generator using ExcelJS.
+ * Produces a 2-sheet styled report (Tong Hop Kenh + Chi Tiet Posts) with formulas & hyperlinks.
+ */
+(function (global) {
+  "use strict";
+
+  const THIN_BORDER = {
+    top: { style: "thin", color: { argb: "FFCBD5E1" } },
+    left: { style: "thin", color: { argb: "FFCBD5E1" } },
+    bottom: { style: "thin", color: { argb: "FFCBD5E1" } },
+    right: { style: "thin", color: { argb: "FFCBD5E1" } },
+  };
+
+  function safeText(val) {
+    const s = val === null || val === undefined ? "" : String(val);
+    if (s && (s[0] === "=" || s[0] === "+" || s[0] === "-")) {
+      return "'" + s;
+    }
+    return s;
+  }
+
+  function colLetter(n) {
+    let s = "";
+    let num = n;
+    while (num > 0) {
+      const rem = (num - 1) % 26;
+      s = String.fromCharCode(65 + rem) + s;
+      num = Math.floor((num - 1) / 26);
+    }
+    return s;
+  }
+
+  function solidFill(hex) {
+    return { type: "pattern", pattern: "solid", fgColor: { argb: "FF" + hex } };
+  }
+
+  function styleHeaderRow(ws, rowIdx, headers) {
+    const row = ws.getRow(rowIdx);
+    row.height = 26;
+    headers.forEach((h, i) => {
+      const cell = row.getCell(i + 1);
+      cell.value = h;
+      cell.fill = solidFill("0F3460");
+      cell.font = { name: "Calibri", size: 10, bold: true, color: { argb: "FFFFFFFF" } };
+      cell.alignment = { horizontal: "center", vertical: "center", wrapText: true };
+      cell.border = THIN_BORDER;
+    });
+  }
+
+  async function downloadExcelReport(auditResult) {
+    if (!global.ExcelJS) {
+      throw new Error("Thư viện ExcelJS chưa tải xong. Vui lòng kiểm tra kết nối mạng và thử lại.");
+    }
+
+    const wb = new global.ExcelJS.Workbook();
+    wb.creator = "TikTok Channel Interaction Tracker";
+    wb.created = new Date();
+
+    const channels = auditResult.channel_summaries || [];
+    const posts = auditResult.posts || [];
+    const totals = auditResult.totals || {};
+    const startDate = auditResult.start_date || "";
+    const endDate = auditResult.end_date || "";
+    const checkedAt = auditResult.checked_at || "";
+
+    // ── Sheet 1: Tổng hợp theo kênh ──────────────────────────────────────────
+    const ws1 = wb.addWorksheet("Tong Hop Kenh", {
+      views: [{ state: "frozen", ySplit: 5 }],
+    });
+
+    const s1Headers = [
+      "STT",
+      "Kênh TikTok",
+      "Trạng thái",
+      "Followers",
+      "Số bài",
+      "Tổng Views",
+      "Tổng Likes",
+      "Tổng Comments",
+      "Tổng Shares",
+      "Tổng Saves",
+      "Shares + Saves",
+      "TB Views / Bài",
+      "Eng Rate (%)",
+      "Top Post Views",
+      "Link Top Post",
+      "Ghi chú",
+    ];
+    const nCols1 = s1Headers.length;
+
+    // Banner
+    ws1.mergeCells(1, 1, 1, nCols1);
+    const bRow = ws1.getRow(1);
+    bRow.height = 30;
+    const bCell = ws1.getCell(1, 1);
+    bCell.value = "BÁO CÁO KIỂM TRA TƯƠNG TÁC KÊNH TIKTOK";
+    bCell.fill = solidFill("1A1A2E");
+    bCell.font = { name: "Calibri", size: 14, bold: true, color: { argb: "FFFFFFFF" } };
+    bCell.alignment = { horizontal: "center", vertical: "center" };
+
+    // Metadata rows
+    const metaRows = [
+      [
+        "Khoảng ngày đăng:",
+        `${startDate} → ${endDate}`,
+        "Thời điểm kiểm tra:",
+        checkedAt,
+      ],
+      [
+        "Số kênh kiểm tra:",
+        `${totals.total_channels || channels.length} (OK: ${totals.succeeded_channels || 0}, Trống: ${totals.empty_channels || 0}, Lỗi: ${totals.failed_channels || 0})`,
+        "Tổng số bài / Views:",
+        `${Number(totals.total_posts || posts.length).toLocaleString("en-US")} bài  |  ${Number(totals.total_views || 0).toLocaleString("en-US")} views`,
+      ],
+    ];
+
+    metaRows.forEach((m, idx) => {
+      const r = idx + 2;
+      ws1.getRow(r).height = 20;
+      ws1.mergeCells(r, 1, r, 2);
+      ws1.mergeCells(r, 3, r, 6);
+      ws1.mergeCells(r, 7, r, 8);
+      ws1.mergeCells(r, 9, r, nCols1);
+
+      const pairs = [
+        [1, m[0], true],
+        [3, m[1], false],
+        [7, m[2], true],
+        [9, m[3], false],
+      ];
+      for (const [col, text, isLabel] of pairs) {
+        const c = ws1.getCell(r, col);
+        c.value = text;
+        c.font = {
+          name: "Calibri",
+          size: 10,
+          bold: isLabel,
+          color: { argb: isLabel ? "FF1E293B" : "FF0F172A" },
+        };
+        c.alignment = { horizontal: "left", vertical: "center" };
+      }
+      for (let col = 1; col <= nCols1; col++) {
+        const c = ws1.getCell(r, col);
+        c.fill = solidFill("EEF2F7");
+        c.border = THIN_BORDER;
+      }
+    });
+
+    const hdrRow1 = 5;
+    styleHeaderRow(ws1, hdrRow1, s1Headers);
+
+    const dataStart1 = hdrRow1 + 1;
+    channels.forEach((ch, i) => {
+      const idx = i + 1;
+      const r = dataStart1 + i;
+      const row = ws1.getRow(r);
+      row.height = 21;
+
+      const status = ch.status || "";
+      const statusLabel =
+        status === "OK" ? "OK" : status === "No posts" ? "Không có bài" : status === "Error" ? "Lỗi" : status;
+      const topUrl = ch.top_post_url || "";
+
+      const vals = [
+        idx,
+        safeText(`@${ch.channel || ""}`),
+        statusLabel,
+        ch.followers !== null && ch.followers !== undefined ? ch.followers : "",
+        ch.posts_count || 0,
+        ch.total_views || 0,
+        ch.total_likes || 0,
+        ch.total_comments || 0,
+        ch.total_shares || 0,
+        ch.total_saves || 0,
+        ch.total_share_save || 0,
+        ch.avg_views || 0,
+        ch.eng_rate || 0,
+        ch.top_post_views || 0,
+        topUrl ? { text: "Mở video", hyperlink: topUrl } : "",
+        safeText(ch.error || ""),
+      ];
+
+      const isEven = idx % 2 === 0;
+      vals.forEach((val, ci0) => {
+        const ci = ci0 + 1;
+        const c = row.getCell(ci);
+        c.value = val;
+        c.font = { name: "Calibri", size: 10, color: { argb: "FF0F172A" } };
+        c.border = THIN_BORDER;
+        if (isEven) c.fill = solidFill("F8FAFC");
+
+        if (ci === 1) {
+          c.alignment = { horizontal: "center", vertical: "center" };
+        } else if (ci === 3) {
+          c.alignment = { horizontal: "center", vertical: "center" };
+          c.fill = solidFill(status === "OK" ? "DCFCE7" : status === "No posts" ? "FEF3C7" : "FEE2E2");
+        } else if ([4, 5, 6, 7, 8, 9, 10, 11, 12, 14].includes(ci)) {
+          c.alignment = { horizontal: "right", vertical: "center" };
+          if (typeof val === "number") c.numFmt = "#,##0";
+        } else if (ci === 13) {
+          c.alignment = { horizontal: "right", vertical: "center" };
+          c.numFmt = "0.00";
+        } else if (ci === 15 && topUrl) {
+          c.font = { name: "Calibri", size: 10, color: { argb: "FF2563EB" }, underline: true };
+          c.alignment = { horizontal: "center", vertical: "center" };
+        } else {
+          c.alignment = { horizontal: "left", vertical: "center" };
+        }
+      });
+    });
+
+    if (channels.length > 0) {
+      const dataEnd1 = dataStart1 + channels.length - 1;
+      const totR = dataEnd1 + 1;
+      const tRow = ws1.getRow(totR);
+      tRow.height = 24;
+
+      tRow.getCell(1).value = "";
+      tRow.getCell(2).value = "TỔNG CỘNG";
+      tRow.getCell(3).value = `${channels.length} kênh`;
+
+      for (const ci of [4, 5, 6, 7, 8, 9, 10, 11]) {
+        const col = colLetter(ci);
+        const c = tRow.getCell(ci);
+        c.value = { formula: `SUM(${col}${dataStart1}:${col}${dataEnd1})` };
+        c.numFmt = "#,##0";
+        c.alignment = { horizontal: "right", vertical: "center" };
+      }
+
+      const cAvg = tRow.getCell(12);
+      cAvg.value = { formula: `IF(E${totR}>0,ROUND(F${totR}/E${totR},0),0)` };
+      cAvg.numFmt = "#,##0";
+      cAvg.alignment = { horizontal: "right", vertical: "center" };
+
+      const cEng = tRow.getCell(13);
+      cEng.value = { formula: `IF(F${totR}>0,ROUND((G${totR}+H${totR}+I${totR}+J${totR})/F${totR}*100,2),0)` };
+      cEng.numFmt = "0.00";
+      cEng.alignment = { horizontal: "right", vertical: "center" };
+
+      const cMax = tRow.getCell(14);
+      cMax.value = { formula: `MAX(N${dataStart1}:N${dataEnd1})` };
+      cMax.numFmt = "#,##0";
+      cMax.alignment = { horizontal: "right", vertical: "center" };
+
+      for (let ci = 1; ci <= nCols1; ci++) {
+        const c = tRow.getCell(ci);
+        c.fill = solidFill("E2E8F0");
+        c.font = { name: "Calibri", size: 10, bold: true, color: { argb: "FF0F172A" } };
+        c.border = THIN_BORDER;
+      }
+
+      ws1.autoFilter = `A${hdrRow1}:${colLetter(nCols1)}${dataEnd1}`;
+    }
+
+    const s1Widths = [6, 22, 15, 13, 10, 15, 13, 15, 13, 13, 15, 15, 13, 15, 15, 32];
+    s1Widths.forEach((w, i) => {
+      ws1.getColumn(i + 1).width = w;
+    });
+
+    // ── Sheet 2: Chi tiết từng Post ──────────────────────────────────────────
+    const ws2 = wb.addWorksheet("Chi Tiet Posts", {
+      views: [{ state: "frozen", ySplit: 1 }],
+    });
+
+    const s2Headers = [
+      "STT",
+      "Kênh TikTok",
+      "Ngày đăng",
+      "Thời điểm kiểm tra",
+      "Nội dung / Caption",
+      "Views",
+      "Likes",
+      "Comments",
+      "Shares",
+      "Saves",
+      "Shares + Saves",
+      "Eng Rate (%)",
+      "Thời lượng (s)",
+      "Nhạc / Sound",
+      "Hashtags",
+      "Link Video",
+    ];
+    const nCols2 = s2Headers.length;
+    styleHeaderRow(ws2, 1, s2Headers);
+
+    posts.forEach((p, i) => {
+      const idx = i + 1;
+      const r = idx + 1;
+      const row = ws2.getRow(r);
+      row.height = 24;
+      const url = p.url || "";
+
+      const vals = [
+        idx,
+        safeText(`@${p.channel || ""}`),
+        p.date || "",
+        p.checked_at || checkedAt,
+        safeText(p.title || ""),
+        p.views || 0,
+        p.likes || 0,
+        p.comments || 0,
+        p.shares || 0,
+        p.saves || 0,
+        p.share_save || 0,
+        p.eng_rate || 0,
+        p.duration || 0,
+        safeText(p.sound || ""),
+        safeText(p.hashtags || ""),
+        url ? { text: "Mở TikTok", hyperlink: url } : "",
+      ];
+
+      const isEven = idx % 2 === 0;
+      vals.forEach((val, ci0) => {
+        const ci = ci0 + 1;
+        const c = row.getCell(ci);
+        c.value = val;
+        c.font = { name: "Calibri", size: 10, color: { argb: "FF0F172A" } };
+        c.border = THIN_BORDER;
+        if (isEven) c.fill = solidFill("F8FAFC");
+
+        if ([1, 3, 4].includes(ci)) {
+          c.alignment = { horizontal: "center", vertical: "center" };
+        } else if (ci === 5) {
+          c.alignment = { horizontal: "left", vertical: "center", wrapText: true };
+        } else if ([6, 7, 8, 9, 10, 11, 13].includes(ci)) {
+          c.alignment = { horizontal: "right", vertical: "center" };
+          c.numFmt = "#,##0";
+        } else if (ci === 12) {
+          c.alignment = { horizontal: "right", vertical: "center" };
+          c.numFmt = "0.00";
+        } else if (ci === 16 && url) {
+          c.font = { name: "Calibri", size: 10, color: { argb: "FF2563EB" }, underline: true };
+          c.alignment = { horizontal: "center", vertical: "center" };
+        } else {
+          c.alignment = { horizontal: "left", vertical: "center" };
+        }
+      });
+    });
+
+    if (posts.length > 0) {
+      ws2.autoFilter = `A1:${colLetter(nCols2)}${posts.length + 1}`;
+    }
+
+    const s2Widths = [6, 20, 13, 20, 46, 14, 12, 13, 12, 12, 15, 13, 14, 24, 28, 14];
+    s2Widths.forEach((w, i) => {
+      ws2.getColumn(i + 1).width = w;
+    });
+
+    const buffer = await wb.xlsx.writeBuffer();
+    const blob = new Blob([buffer], {
+      type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+    });
+
+    const d = new Date();
+    const pad = (n) => String(n).padStart(2, "0");
+    const stamp = `${d.getFullYear()}${pad(d.getMonth() + 1)}${pad(d.getDate())}_${pad(d.getHours())}${pad(d.getMinutes())}`;
+    const filename = `tiktok_report_${startDate}_to_${endDate}_${stamp}.xlsx`;
+
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = filename;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 5000);
+  }
+
+  global.TikTokExcel = { downloadExcelReport };
+})(window);
