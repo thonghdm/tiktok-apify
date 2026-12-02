@@ -438,7 +438,7 @@
   }
 
   function isRetryableError(err) {
-    if (!err || err.name === "AbortError") return false;
+    if (!err || err.name === "AbortError" || err.noRetry) return false;
     const status = err.status || 0;
     const code = String(err.code || "").toLowerCase();
     const msg = String(err.message || "").toLowerCase();
@@ -875,7 +875,9 @@
           throw makeAbortError();
         }
         if (Date.now() > deadline) {
-          throw new Error(`Quá thời gian chờ Apify (${timeoutSecs}s timeout)`);
+          const timeoutErr = new Error(`Quá thời gian chờ Apify (${timeoutSecs}s timeout)`);
+          timeoutErr.noRetry = true;
+          throw timeoutErr;
         }
 
         try {
@@ -904,9 +906,8 @@
 
       if (run.status !== "SUCCEEDED") {
         const err = new Error(`Apify run kết thúc với trạng thái: ${run.status}`);
-        if (run.status === "TIMED-OUT" || run.status === "FAILED") {
-          err.status = 500;
-        }
+        // Never auto-retry TIMED-OUT / FAILED / ABORTED runs (avoids 3x quota burn)
+        err.noRetry = true;
         throw err;
       }
 
@@ -932,6 +933,7 @@
     maxRetries = 2,
     signal,
     onRetry,
+    onUnmatched,
   }) {
     const cfg = getPlatformConfig(platform);
     const actorSlug = String(actorId || cfg.defaultActorId).trim().replace("/", "~");
@@ -1018,11 +1020,22 @@
       grouped.set(ch, []);
     }
 
+    let unmatchedCount = 0;
     for (const item of rawItems || []) {
       const ch = resolveItemChannel(item, batchChannels, channelMap, platform);
       if (ch && grouped.has(ch)) {
         grouped.get(ch).push(item);
+      } else {
+        unmatchedCount += 1;
       }
+    }
+
+    if (unmatchedCount > 0 && onUnmatched) {
+      onUnmatched({
+        count: unmatchedCount,
+        channels: batchChannels,
+        platform,
+      });
     }
 
     return batchChannels.map((ch) =>
@@ -1129,9 +1142,15 @@
                 onProgress(Object.assign({ type: "retry", platform }, info));
               }
             },
+            onUnmatched: (info) => {
+              if (onProgress) {
+                onProgress(Object.assign({ type: "unmatched_items" }, info));
+              }
+            },
           });
 
-          for (const { summary, posts } of results) {
+          for (let i = 0; i < results.length; i++) {
+            const { summary, posts } = results[i];
             completed += 1;
             channelSummaries.push(summary);
             allPosts.push(...posts);
@@ -1144,6 +1163,7 @@
                 total: channels.length,
                 summary,
                 posts,
+                isBatchLast: i === results.length - 1,
               });
             }
           }

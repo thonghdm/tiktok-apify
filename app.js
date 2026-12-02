@@ -37,7 +37,7 @@
       label: "Danh sách Fanpage / Profile Facebook Reels",
       placeholder:
         "Nhập mỗi dòng 1 link Fanpage hoặc username (tool tự trỏ sang /reels/)\nVí dụ:\nhttps://www.facebook.com/huiyitea.t001\nhttps://www.facebook.com/huiyitea.t001/reels/\nhuiyitea.t002",
-      note: "Tự động trỏ sang tab /reels/ của Fanpage công khai · Có Views, Likes, Comments, Shares.",
+      note: "Tự trỏ sang /reels/ · Nên chỉnh 'Số bài tối đa / kênh' vừa đủ (vd 10–20 cho 7 ngày) để tiết kiệm credit Apify.",
       unit: "page",
     },
   };
@@ -531,6 +531,12 @@
     return (obj.likes || 0) + (obj.comments || 0) + (obj.shares || 0) + (obj.saves || 0);
   }
 
+  function resetTableFilters() {
+    if ($("postChannelFilter")) $("postChannelFilter").value = "";
+    if ($("searchInput")) $("searchInput").value = "";
+    postsVisibleLimit = POSTS_PAGE_SIZE;
+  }
+
   function updateFilterSummary(isFiltered, chSelected, q, totals, platform) {
     const bar = $("filterSummaryBar");
     const textEl = $("filterSummaryText");
@@ -942,7 +948,7 @@
       "info"
     );
 
-    postsVisibleLimit = POSTS_PAGE_SIZE;
+    resetTableFilters();
     currentReport = report;
     sessionReports.unshift(report);
     updateSortOptions(platform);
@@ -986,15 +992,26 @@
             }
           } else if (ev.type === "retry") {
             logRetryEvent(report, ev);
+          } else if (ev.type === "unmatched_items") {
+            addLog(
+              report,
+              `⚠️ Có ${ev.count} bài từ Apify không khớp được tên ${unit} trong batch (có thể trang đã đổi slug) — thử chạy tách Gom kênh = 1 cho các ${unit} bị trống.`,
+              "warn"
+            );
           } else if (ev.type === "channel_done") {
             report.active_channels = report.active_channels.filter((c) => c !== ev.channel);
             report.completed_channels = ev.completed;
             report.channel_summaries.push(ev.summary);
             report.posts.push(...ev.posts);
             report.checked_at = window.TikTokApify.nowLocalTimestamp();
-            report.totals = window.TikTokApify.computeTotals(report.channel_summaries, report.posts, platform);
             logChannelDone(report, ev.summary);
-            persistReportSnapshot(report);
+            if (ev.isBatchLast !== false) {
+              report.totals = window.TikTokApify.computeTotals(report.channel_summaries, report.posts, platform);
+              persistReportSnapshot(report);
+              renderProgress(report);
+              renderResults(report);
+            }
+            return;
           } else if (ev.type === "channel_aborted") {
             report.active_channels = report.active_channels.filter((c) => c !== ev.channel);
             addLog(report, `Đã hủy ${fmtChannel(ev.channel, platform)}.`, "warn");
@@ -1411,9 +1428,7 @@
     });
 
     $("clearFilterBtn").addEventListener("click", () => {
-      $("postChannelFilter").value = "";
-      $("searchInput").value = "";
-      postsVisibleLimit = POSTS_PAGE_SIZE;
+      resetTableFilters();
       renderActiveTable();
     });
 
@@ -1438,7 +1453,7 @@
     $("historySelect").addEventListener("change", (e) => {
       const idx = parseInt(e.target.value, 10);
       if (Number.isNaN(idx) || !sessionReports[idx]) return;
-      postsVisibleLimit = POSTS_PAGE_SIZE;
+      resetTableFilters();
       currentReport = sessionReports[idx];
       updateSortOptions(currentReport.platform || "tiktok");
       renderProgress(currentReport);
