@@ -9,7 +9,7 @@ Phiên bản **100% HTML / CSS / JavaScript thuần**, chạy trực tiếp trê
 
 - Nhập hàng loạt kênh TikTok (`@username`, `username`, hoặc link `tiktok.com/@username`), hỗ trợ nhập từ file `.txt` / `.csv`, tự lọc trùng và lưu nháp.
 - Chọn khoảng thời gian đăng bài (`7 ngày`, `2 tuần`, `4 tuần`, `30 ngày`, `Tháng này` hoặc tùy chọn `Từ ngày` → `Đến ngày`).
-- Gọi trực tiếp **Apify REST API v2** từ trình duyệt (chạy song song `1–5` luồng, có progress bar, nhật ký realtime, nút dừng & hủy run trên Apify).
+- Gọi trực tiếp **Apify REST API v2** từ trình duyệt: hỗ trợ **gom nhiều kênh/run (batch 1–10)** để tiết kiệm chi phí & RAM, chạy song song `1–5` luồng, **tự động thử lại (retry + backoff)** khi gặp lỗi mạng / giới hạn RAM / `429`, nút **Chạy lại kênh lỗi**, tự lưu kết quả tạm và cảnh báo khi đóng tab giữa chừng.
 - **Bảo mật token:** `APIFY_TOKEN` do người dùng tự nhập, chỉ lưu cục bộ trên `localStorage` của trình duyệt (tùy chọn) và gửi trực tiếp tới `https://api.apify.com` — không đi qua server trung gian nào.
 - Xuất báo cáo **Excel (`.xlsx`)** ngay trên trình duyệt bằng **ExcelJS** gồm 2 sheet:
   - `Tong Hop Kenh`: thống kê từng kênh + dòng `TỔNG CỘNG` dùng công thức Excel (`SUM`, `MAX`, `IF`).

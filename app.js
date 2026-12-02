@@ -4,11 +4,14 @@
   const $ = (id) => document.getElementById(id);
   const STORAGE_TOKEN_KEY = "tiktok_tracker_apify_token";
   const STORAGE_CHANNELS_KEY = "tiktok_tracker_channels_draft";
+  const STORAGE_LAST_REPORT_KEY = "tiktok_tracker_last_report";
+  const POSTS_PAGE_SIZE = 200;
 
   let isRunning = false;
   let abortController = null;
   let activeTab = "channels";
   let currentReport = null;
+  let postsVisibleLimit = POSTS_PAGE_SIZE;
   const sessionReports = [];
 
   const fmt = (n) => (n === null || n === undefined || n === "" ? "—" : Number(n).toLocaleString("en-US"));
@@ -28,6 +31,105 @@
     return `${yyyy}-${mm}-${dd}`;
   }
 
+  function isoToDmy(isoStr) {
+    const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(isoStr || "").trim());
+    return m ? `${m[3]}/${m[2]}/${m[1]}` : String(isoStr || "");
+  }
+
+  function parseDmyToIso(raw) {
+    const s = String(raw || "").trim();
+    if (!s) return "";
+    let dd, mm, yyyy;
+    const dmy = /^(\d{1,2})[\/.-](\d{1,2})[\/.-](\d{4})$/.exec(s);
+    const iso = /^(\d{4})[\/.-](\d{1,2})[\/.-](\d{1,2})$/.exec(s);
+    if (dmy) {
+      dd = parseInt(dmy[1], 10);
+      mm = parseInt(dmy[2], 10);
+      yyyy = parseInt(dmy[3], 10);
+    } else if (iso) {
+      yyyy = parseInt(iso[1], 10);
+      mm = parseInt(iso[2], 10);
+      dd = parseInt(iso[3], 10);
+    } else {
+      return "";
+    }
+    if (yyyy < 2000 || yyyy > 2100 || mm < 1 || mm > 12 || dd < 1 || dd > 31) {
+      return "";
+    }
+    const test = new Date(yyyy, mm - 1, dd);
+    if (test.getFullYear() !== yyyy || test.getMonth() !== mm - 1 || test.getDate() !== dd) {
+      return "";
+    }
+    return `${yyyy}-${String(mm).padStart(2, "0")}-${String(dd).padStart(2, "0")}`;
+  }
+
+  function setDateInput(textId, pickerId, isoStr) {
+    const textEl = $(textId);
+    const pickerEl = $(pickerId);
+    if (textEl) {
+      textEl.value = isoToDmy(isoStr);
+      textEl.classList.remove("input-invalid");
+    }
+    if (pickerEl) {
+      pickerEl.value = isoStr || "";
+    }
+  }
+
+  function setupDateField(textId, pickerId) {
+    const textEl = $(textId);
+    const pickerEl = $(pickerId);
+    if (!textEl || !pickerEl) return;
+
+    const clearPresetActive = () => {
+      document.querySelectorAll("#datePresets .chip").forEach((c) => c.classList.remove("active"));
+    };
+
+    // Auto-insert "/" when typing continuous digits (e.g. 05112026 -> 05/11/2026)
+    // while still allowing manual single-digit typing like 5/3/2026
+    textEl.addEventListener("input", (e) => {
+      clearPresetActive();
+      if (e.inputType === "deleteContentBackward" || e.inputType === "deleteContentForward") {
+        textEl.classList.remove("input-invalid");
+        return;
+      }
+      const val = textEl.value;
+      if (/^\d{3,}$/.test(val) || /^\d{2}\/\d{3,}$/.test(val)) {
+        const digits = val.replace(/\D/g, "").slice(0, 8);
+        let formatted = digits;
+        if (digits.length >= 5) {
+          formatted = `${digits.slice(0, 2)}/${digits.slice(2, 4)}/${digits.slice(4)}`;
+        } else if (digits.length >= 3) {
+          formatted = `${digits.slice(0, 2)}/${digits.slice(2)}`;
+        }
+        textEl.value = formatted;
+      }
+      const iso = parseDmyToIso(textEl.value);
+      if (iso) {
+        pickerEl.value = iso;
+        textEl.classList.remove("input-invalid");
+      }
+    });
+
+    textEl.addEventListener("blur", () => {
+      const iso = parseDmyToIso(textEl.value);
+      if (iso) {
+        textEl.value = isoToDmy(iso);
+        pickerEl.value = iso;
+        textEl.classList.remove("input-invalid");
+      } else if (textEl.value.trim()) {
+        textEl.classList.add("input-invalid");
+      }
+    });
+
+    pickerEl.addEventListener("change", () => {
+      if (pickerEl.value) {
+        textEl.value = isoToDmy(pickerEl.value);
+        textEl.classList.remove("input-invalid");
+        clearPresetActive();
+      }
+    });
+  }
+
   function applyDatePreset(preset) {
     const today = new Date();
     let start = new Date(today);
@@ -37,8 +139,8 @@
       const days = parseInt(preset, 10) || 28;
       start.setDate(today.getDate() - (days - 1));
     }
-    $("startDate").value = toIsoDate(start);
-    $("endDate").value = toIsoDate(today);
+    setDateInput("startDate", "startDatePicker", toIsoDate(start));
+    setDateInput("endDate", "endDatePicker", toIsoDate(today));
   }
 
   function updateTokenBadge() {
@@ -72,6 +174,40 @@
     } catch (_) {}
   }
 
+  function persistReportSnapshot(report) {
+    if (!report) return;
+    try {
+      const copy = Object.assign({}, report, {
+        logs: (report.logs || []).slice(-120),
+      });
+      localStorage.setItem(STORAGE_LAST_REPORT_KEY, JSON.stringify(copy));
+    } catch (_) {
+      // Ignore QuotaExceededError on very large reports
+    }
+  }
+
+  function loadSavedReport() {
+    try {
+      const raw = localStorage.getItem(STORAGE_LAST_REPORT_KEY);
+      if (!raw) return null;
+      const parsed = JSON.parse(raw);
+      if (!parsed || !Array.isArray(parsed.channel_summaries)) return null;
+      if (parsed.status === "running") {
+        parsed.status = "cancelled";
+        parsed.active_channels = [];
+        parsed.logs = Array.isArray(parsed.logs) ? parsed.logs : [];
+        addLog(
+          parsed,
+          "Phiên trước bị gián đoạn (tải lại/đóng tab) — đã khôi phục kết quả các kênh đã xong.",
+          "warn"
+        );
+      }
+      return parsed;
+    } catch (_) {
+      return null;
+    }
+  }
+
   function showError(msg) {
     const el = $("formError");
     if (!msg) {
@@ -83,11 +219,30 @@
     el.classList.remove("hidden");
   }
 
-  function setRunningUI(running) {
+  function updateRetryFailedButton(report) {
+    const btn = $("retryFailedBtn");
+    if (!btn) return;
+    const failedCount =
+      report && Array.isArray(report.channel_summaries)
+        ? report.channel_summaries.filter((c) => c.status === "Error").length
+        : 0;
+
+    if (!isRunning && failedCount > 0) {
+      btn.textContent = `🔄 Chạy lại kênh lỗi (${failedCount})`;
+      btn.classList.remove("hidden");
+      btn.disabled = false;
+    } else {
+      btn.classList.add("hidden");
+      btn.disabled = true;
+    }
+  }
+
+  function setRunningUI(running, buttonLabel) {
     isRunning = running;
     $("startBtn").disabled = running;
-    $("startBtn").textContent = running ? "⏳ Đang kiểm tra..." : "🚀 Bắt đầu kiểm tra";
+    $("startBtn").textContent = running ? buttonLabel || "⏳ Đang kiểm tra..." : "🚀 Bắt đầu kiểm tra";
     $("cancelBtn").classList.toggle("hidden", !running);
+    updateRetryFailedButton(currentReport);
   }
 
   function addLog(report, message, level = "info") {
@@ -102,7 +257,7 @@
     $("progressCard").classList.remove("hidden");
     const pct =
       report.total_channels > 0
-        ? Math.round((report.completed_channels / report.total_channels) * 100)
+        ? Math.min(100, Math.round((report.completed_channels / report.total_channels) * 100))
         : 0;
 
     const statusTitle = {
@@ -113,7 +268,7 @@
     }[report.status] || report.status;
 
     $("progressTitle").textContent = statusTitle;
-    $("progressMeta").textContent = `${report.start_date} → ${report.end_date}`;
+    $("progressMeta").textContent = `${isoToDmy(report.start_date)} → ${isoToDmy(report.end_date)}`;
     $("progressPercent").textContent = `${pct}%`;
     $("progressBar").style.width = `${pct}%`;
 
@@ -140,15 +295,17 @@
     const hasData = report.channel_summaries && report.channel_summaries.length > 0;
     if (!hasData && report.status === "running") {
       $("resultsSection").classList.add("hidden");
+      updateRetryFailedButton(report);
       return;
     }
 
     $("resultsSection").classList.remove("hidden");
     $("exportExcelBtn").disabled = !hasData;
+    updateRetryFailedButton(report);
 
     const t = report.totals || {};
     $("reportMetaText").textContent =
-      `Khoảng ngày đăng: ${report.start_date} → ${report.end_date}  |  Thời điểm lấy số liệu: ${report.checked_at}`;
+      `Khoảng ngày đăng: ${isoToDmy(report.start_date)} → ${isoToDmy(report.end_date)}  |  Thời điểm lấy số liệu: ${report.checked_at}`;
 
     $("kpiChannels").textContent = `${t.succeeded_channels || 0} / ${t.total_channels || 0}`;
     $("kpiChannelsSub").textContent = `Trống: ${t.empty_channels || 0} · Lỗi: ${t.failed_channels || 0}`;
@@ -278,11 +435,17 @@
       }
 
       const tbody = $("postsTbody");
+      const loadMoreRow = $("postsLoadMoreRow");
+      const loadMoreBtn = $("postsLoadMoreBtn");
+
       if (rows.length === 0) {
         tbody.innerHTML = `<tr><td colspan="12" class="empty-row">Không có bài đăng nào khớp bộ lọc.</td></tr>`;
+        if (loadMoreRow) loadMoreRow.classList.add("hidden");
         return;
       }
-      tbody.innerHTML = rows
+
+      const visibleRows = rows.slice(0, postsVisibleLimit);
+      tbody.innerHTML = visibleRows
         .map((p, idx) => {
           const cap = p.title || "(không có caption)";
           const link = p.url
@@ -292,7 +455,7 @@
             <tr>
               <td>${idx + 1}</td>
               <td><strong>@${escapeHtml(p.channel)}</strong></td>
-              <td style="white-space:nowrap">${escapeHtml(p.date)}</td>
+              <td style="white-space:nowrap">${escapeHtml(isoToDmy(p.date))}</td>
               <td class="caption-cell" title="${escapeHtml(cap)}">${escapeHtml(cap)}</td>
               <td class="num"><strong>${fmt(p.views)}</strong></td>
               <td class="num">${fmt(p.likes)}</td>
@@ -306,6 +469,17 @@
           `;
         })
         .join("");
+
+      if (loadMoreRow && loadMoreBtn) {
+        const remaining = rows.length - visibleRows.length;
+        if (remaining > 0) {
+          const nextStep = Math.min(POSTS_PAGE_SIZE, remaining);
+          loadMoreBtn.textContent = `Hiển thị thêm ${nextStep} bài (đang hiện ${visibleRows.length}/${rows.length} — Excel vẫn xuất đủ ${rows.length} bài)`;
+          loadMoreRow.classList.remove("hidden");
+        } else {
+          loadMoreRow.classList.add("hidden");
+        }
+      }
     }
   }
 
@@ -322,10 +496,42 @@
         .map(
           (r, i) =>
             `<option value="${i}" ${r === currentReport ? "selected" : ""}>` +
-            `${r.started_at.slice(11, 16)} · ${r.total_channels} kênh (${r.start_date} → ${r.end_date}) [${r.status}]` +
+            `${(r.started_at || "").slice(11, 16)} · ${r.total_channels} kênh (${isoToDmy(r.start_date)} → ${isoToDmy(r.end_date)}) [${r.status}]` +
             `</option>`
         )
         .join("");
+  }
+
+  function logChannelDone(report, summary) {
+    if (summary.status === "OK") {
+      addLog(
+        report,
+        `@${summary.channel}: ${summary.posts_count} bài | ${fmt(summary.total_views)} views | ${fmt(summary.total_comments)} comments | ${fmt(summary.total_share_save)} shares+saves`,
+        "success"
+      );
+    } else if (summary.status === "No posts") {
+      addLog(report, `@${summary.channel}: Không có bài đăng trong khoảng thời gian này.`, "warn");
+    } else {
+      addLog(report, `@${summary.channel}: Lỗi — ${summary.error}`, "error");
+    }
+  }
+
+  function logRetryEvent(report, ev) {
+    const label = (ev.channels || []).map((c) => `@${c}`).join(", ");
+    const secs = Math.max(1, Math.round((ev.delayMs || 0) / 1000));
+    if (ev.kind === "poll") {
+      addLog(
+        report,
+        `⚠️ Lỗi kết nối khi chờ Apify (${label}) — thử kết nối lại (${ev.attempt}/${ev.maxAttempts}) sau ${secs}s...`,
+        "warn"
+      );
+    } else {
+      addLog(
+        report,
+        `⚠️ [${label}] gặp lỗi tạm thời (${ev.reason}) — tự động thử lại lần ${ev.attempt}/${ev.maxAttempts} sau ${secs}s...`,
+        "warn"
+      );
+    }
   }
 
   async function startAudit() {
@@ -350,15 +556,21 @@
       return;
     }
 
-    const startDate = $("startDate").value;
-    const endDate = $("endDate").value;
+    const startDate = parseDmyToIso($("startDate").value);
+    const endDate = parseDmyToIso($("endDate").value);
     if (!startDate || !endDate || startDate > endDate) {
-      showError("Vui lòng chọn khoảng ngày hợp lệ ('Từ ngày' <= 'Đến ngày').");
+      $("startDate").classList.toggle("input-invalid", !startDate);
+      $("endDate").classList.toggle("input-invalid", !endDate);
+      showError("Vui lòng nhập ngày hợp lệ theo định dạng dd/mm/yyyy ('Từ ngày' <= 'Đến ngày').");
       return;
     }
+    setDateInput("startDate", "startDatePicker", startDate);
+    setDateInput("endDate", "endDatePicker", endDate);
 
     const maxPosts = Math.max(1, Math.min(200, parseInt($("maxPosts").value, 10) || 50));
-    const concurrency = Math.max(1, Math.min(5, parseInt($("concurrency").value, 10) || 3));
+    const batchSize = Math.max(1, Math.min(10, parseInt($("batchSize").value, 10) || 5));
+    const concurrency = Math.max(1, Math.min(5, parseInt($("concurrency").value, 10) || 2));
+    const memoryMbytes = parseInt($("memorySelect").value, 10) || 0;
     const actorId = $("actorIdInput").value.trim() || "clockworks/tiktok-scraper";
 
     const report = {
@@ -375,14 +587,24 @@
       posts: [],
       totals: window.TikTokApify.computeTotals([], []),
       error: "",
+      config: {
+        max_posts: maxPosts,
+        batch_size: batchSize,
+        concurrency,
+        memory_mbytes: memoryMbytes,
+        actor_id: actorId,
+      },
     };
 
+    const totalRuns = Math.ceil(channels.length / batchSize);
+    const memNote = memoryMbytes > 0 ? `, RAM ${memoryMbytes}MB` : "";
     addLog(
       report,
-      `Bắt đầu kiểm tra ${channels.length} kênh (${startDate} → ${endDate}, tối đa ${maxPosts} bài/kênh, ${concurrency} luồng).`,
+      `Bắt đầu kiểm tra ${channels.length} kênh (${isoToDmy(startDate)} → ${isoToDmy(endDate)}, tối đa ${maxPosts} bài/kênh, gom ${batchSize} kênh/run ≈ ${totalRuns} run, ${concurrency} luồng${memNote}).`,
       "info"
     );
 
+    postsVisibleLimit = POSTS_PAGE_SIZE;
     currentReport = report;
     sessionReports.unshift(report);
     refreshHistoryDropdown();
@@ -401,13 +623,28 @@
         endDate,
         maxPostsPerChannel: maxPosts,
         concurrency,
+        batchSize,
+        memoryMbytes,
+        maxRetries: 2,
         signal: abortController.signal,
         onProgress: (ev) => {
-          if (ev.type === "channel_start") {
+          if (ev.type === "batch_start") {
+            if (ev.channels.length > 1) {
+              addLog(
+                report,
+                `Đang chạy batch ${ev.channels.length} kênh: ${ev.channels.map((c) => `@${c}`).join(", ")}...`,
+                "info"
+              );
+            }
+          } else if (ev.type === "channel_start") {
             if (!report.active_channels.includes(ev.channel)) {
               report.active_channels.push(ev.channel);
             }
-            addLog(report, `Đang cào kênh @${ev.channel}...`, "info");
+            if (batchSize === 1) {
+              addLog(report, `Đang cào kênh @${ev.channel}...`, "info");
+            }
+          } else if (ev.type === "retry") {
+            logRetryEvent(report, ev);
           } else if (ev.type === "channel_done") {
             report.active_channels = report.active_channels.filter((c) => c !== ev.channel);
             report.completed_channels = ev.completed;
@@ -415,18 +652,8 @@
             report.posts.push(...ev.posts);
             report.checked_at = window.TikTokApify.nowLocalTimestamp();
             report.totals = window.TikTokApify.computeTotals(report.channel_summaries, report.posts);
-
-            if (ev.summary.status === "OK") {
-              addLog(
-                report,
-                `@${ev.channel}: ${ev.summary.posts_count} bài | ${fmt(ev.summary.total_views)} views | ${fmt(ev.summary.total_comments)} comments | ${fmt(ev.summary.total_share_save)} shares+saves`,
-                "success"
-              );
-            } else if (ev.summary.status === "No posts") {
-              addLog(report, `@${ev.channel}: Không có bài đăng trong khoảng thời gian này.`, "warn");
-            } else {
-              addLog(report, `@${ev.channel}: Lỗi — ${ev.summary.error}`, "error");
-            }
+            logChannelDone(report, ev.summary);
+            persistReportSnapshot(report);
           } else if (ev.type === "channel_aborted") {
             report.active_channels = report.active_channels.filter((c) => c !== ev.channel);
             addLog(report, `Đã hủy kênh @${ev.channel}.`, "warn");
@@ -452,10 +679,14 @@
       } else {
         report.status = "completed";
         const t = report.totals;
+        const errHint =
+          t.failed_channels > 0
+            ? ` (có ${t.failed_channels} kênh lỗi — bấm "Chạy lại kênh lỗi" để thử lại riêng từng kênh)`
+            : "";
         addLog(
           report,
-          `Hoàn tất! ${t.total_channels} kênh, ${t.total_posts} bài, ${fmt(t.total_views)} tổng views.`,
-          "success"
+          `Hoàn tất! ${t.total_channels} kênh, ${t.total_posts} bài, ${fmt(t.total_views)} tổng views.${errHint}`,
+          t.failed_channels > 0 ? "warn" : "success"
         );
       }
     } catch (err) {
@@ -465,6 +696,132 @@
       report.checked_at = window.TikTokApify.nowLocalTimestamp();
       addLog(report, `Lỗi: ${report.error}`, "error");
     } finally {
+      persistReportSnapshot(report);
+      setRunningUI(false);
+      abortController = null;
+      renderProgress(report);
+      renderResults(report);
+      refreshHistoryDropdown();
+    }
+  }
+
+  async function retryFailedChannels() {
+    if (isRunning || !currentReport) return;
+    showError("");
+
+    const token = $("tokenInput").value.trim();
+    if (!token) {
+      showError("Vui lòng nhập APIFY_TOKEN để chạy lại các kênh lỗi.");
+      $("tokenInput").focus();
+      return;
+    }
+
+    const report = currentReport;
+    const failedChannels = (report.channel_summaries || [])
+      .filter((c) => c.status === "Error")
+      .map((c) => c.channel);
+
+    if (failedChannels.length === 0) return;
+
+    const cfg = report.config || {};
+    const maxPosts = cfg.max_posts || Math.max(1, Math.min(200, parseInt($("maxPosts").value, 10) || 50));
+    const concurrency = Math.max(1, Math.min(5, parseInt($("concurrency").value, 10) || cfg.concurrency || 2));
+    const memoryMbytes = parseInt($("memorySelect").value, 10) || cfg.memory_mbytes || 0;
+    const actorId = $("actorIdInput").value.trim() || cfg.actor_id || "clockworks/tiktok-scraper";
+
+    report.status = "running";
+    report.active_channels = [];
+    const baseSucceededCount = report.channel_summaries.length - failedChannels.length;
+    report.completed_channels = baseSucceededCount;
+
+    addLog(
+      report,
+      `🔄 Chạy lại ${failedChannels.length} kênh lỗi ở chế độ tách riêng (1 kênh/run, ${concurrency} luồng): ${failedChannels.map((c) => `@${c}`).join(", ")}`,
+      "info"
+    );
+
+    setRunningUI(true, "🔄 Đang chạy lại kênh lỗi...");
+    renderProgress(report);
+    renderResults(report);
+
+    abortController = new AbortController();
+
+    try {
+      await window.TikTokApify.runChannelAudit({
+        token,
+        actorId,
+        channels: failedChannels,
+        startDate: report.start_date,
+        endDate: report.end_date,
+        maxPostsPerChannel: maxPosts,
+        concurrency,
+        batchSize: 1, // Retry individually so one broken channel won't impact others
+        memoryMbytes,
+        maxRetries: 2,
+        signal: abortController.signal,
+        onProgress: (ev) => {
+          if (ev.type === "channel_start") {
+            if (!report.active_channels.includes(ev.channel)) {
+              report.active_channels.push(ev.channel);
+            }
+            addLog(report, `Đang chạy lại kênh @${ev.channel}...`, "info");
+          } else if (ev.type === "retry") {
+            logRetryEvent(report, ev);
+          } else if (ev.type === "channel_done") {
+            report.active_channels = report.active_channels.filter((c) => c !== ev.channel);
+            report.completed_channels = baseSucceededCount + ev.completed;
+
+            const chLower = ev.channel.toLowerCase();
+            const existingIdx = report.channel_summaries.findIndex(
+              (c) => c.channel.toLowerCase() === chLower
+            );
+            if (existingIdx >= 0) {
+              report.channel_summaries[existingIdx] = ev.summary;
+            } else {
+              report.channel_summaries.push(ev.summary);
+            }
+
+            report.posts = report.posts.filter((p) => p.channel.toLowerCase() !== chLower);
+            report.posts.push(...ev.posts);
+            report.channel_summaries.sort(
+              (a, b) => b.total_views - a.total_views || b.posts_count - a.posts_count
+            );
+            report.posts.sort((a, b) => b.views - a.views || b.date.localeCompare(a.date));
+            report.checked_at = window.TikTokApify.nowLocalTimestamp();
+            report.totals = window.TikTokApify.computeTotals(report.channel_summaries, report.posts);
+
+            logChannelDone(report, ev.summary);
+            persistReportSnapshot(report);
+          } else if (ev.type === "channel_aborted") {
+            report.active_channels = report.active_channels.filter((c) => c !== ev.channel);
+            addLog(report, `Đã hủy chạy lại kênh @${ev.channel}.`, "warn");
+          }
+          renderProgress(report);
+          renderResults(report);
+        },
+      });
+
+      report.active_channels = [];
+      report.completed_channels = report.channel_summaries.length;
+      if (abortController.signal.aborted) {
+        report.status = "cancelled";
+        addLog(report, "Đã dừng chạy lại kênh lỗi theo yêu cầu.", "warn");
+      } else {
+        report.status = "completed";
+        const t = report.totals;
+        addLog(
+          report,
+          `Hoàn tất chạy lại! Tổng hiện có ${t.succeeded_channels}/${t.total_channels} kênh OK, ${t.failed_channels} lỗi, ${fmt(t.total_views)} tổng views.`,
+          t.failed_channels > 0 ? "warn" : "success"
+        );
+      }
+    } catch (err) {
+      report.status = "failed";
+      report.error = err?.message || String(err);
+      report.active_channels = [];
+      addLog(report, `Lỗi khi chạy lại kênh: ${report.error}`, "error");
+    } finally {
+      persistReportSnapshot(report);
       setRunningUI(false);
       abortController = null;
       renderProgress(report);
@@ -512,6 +869,24 @@
       $("channelsInput").value = savedChannels;
       updateChannelCount();
     }
+
+    // Restore last completed/interrupted report snapshot if present
+    const savedReport = loadSavedReport();
+    if (savedReport && savedReport.channel_summaries.length > 0) {
+      sessionReports.push(savedReport);
+      currentReport = savedReport;
+      refreshHistoryDropdown();
+      renderProgress(currentReport);
+      renderResults(currentReport);
+    }
+
+    // Warn before closing/reloading tab while an audit is actively running
+    window.addEventListener("beforeunload", (e) => {
+      if (isRunning) {
+        e.preventDefault();
+        e.returnValue = "";
+      }
+    });
 
     $("tokenInput").addEventListener("input", saveTokenIfAllowed);
     $("rememberTokenChk").addEventListener("change", saveTokenIfAllowed);
@@ -563,13 +938,26 @@
       applyDatePreset(btn.dataset.days);
     });
 
-    ["startDate", "endDate"].forEach((id) => {
-      $(id).addEventListener("change", () => {
-        document.querySelectorAll("#datePresets .chip").forEach((c) => c.classList.remove("active"));
+    setupDateField("startDate", "startDatePicker");
+    setupDateField("endDate", "endDatePicker");
+
+    document.querySelectorAll(".date-picker-btn").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        const picker = $(btn.dataset.picker);
+        if (!picker) return;
+        if (typeof picker.showPicker === "function") {
+          try {
+            picker.showPicker();
+            return;
+          } catch (_) {}
+        }
+        picker.focus();
+        picker.click();
       });
     });
 
     $("startBtn").addEventListener("click", startAudit);
+    $("retryFailedBtn").addEventListener("click", retryFailedChannels);
 
     $("cancelBtn").addEventListener("click", () => {
       if (abortController) {
@@ -592,6 +980,7 @@
     document.querySelectorAll(".tab").forEach((btn) => {
       btn.addEventListener("click", () => {
         activeTab = btn.dataset.tab;
+        postsVisibleLimit = POSTS_PAGE_SIZE;
         document.querySelectorAll(".tab").forEach((t) => t.classList.remove("active"));
         btn.classList.add("active");
         $("channelsTab").classList.toggle("hidden", activeTab !== "channels");
@@ -602,13 +991,28 @@
       });
     });
 
-    $("searchInput").addEventListener("input", renderActiveTable);
-    $("sortSelect").addEventListener("change", renderActiveTable);
-    $("postChannelFilter").addEventListener("change", renderActiveTable);
+    $("searchInput").addEventListener("input", () => {
+      postsVisibleLimit = POSTS_PAGE_SIZE;
+      renderActiveTable();
+    });
+    $("sortSelect").addEventListener("change", () => {
+      postsVisibleLimit = POSTS_PAGE_SIZE;
+      renderActiveTable();
+    });
+    $("postChannelFilter").addEventListener("change", () => {
+      postsVisibleLimit = POSTS_PAGE_SIZE;
+      renderActiveTable();
+    });
+
+    $("postsLoadMoreBtn").addEventListener("click", () => {
+      postsVisibleLimit += POSTS_PAGE_SIZE;
+      renderActiveTable();
+    });
 
     $("historySelect").addEventListener("change", (e) => {
       const idx = parseInt(e.target.value, 10);
       if (Number.isNaN(idx) || !sessionReports[idx]) return;
+      postsVisibleLimit = POSTS_PAGE_SIZE;
       currentReport = sessionReports[idx];
       renderProgress(currentReport);
       renderResults(currentReport);

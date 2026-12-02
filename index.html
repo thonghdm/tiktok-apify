@@ -31,7 +31,10 @@
     <section class="card token-card">
       <div class="token-row">
         <div class="token-input-wrap">
-          <label for="tokenInput" class="sub-label">Apify API Token (lấy tại Apify Console → Settings → Integrations)</label>
+          <label for="tokenInput" class="sub-label">
+            Apify API Token (lấy tại
+            <a class="link-btn" href="https://console.apify.com/settings/integrations" target="_blank" rel="noopener noreferrer">Apify Console → Settings → Integrations ↗</a>)
+          </label>
           <div class="input-with-actions">
             <input
               id="tokenInput"
@@ -42,6 +45,13 @@
             />
             <button id="toggleTokenBtn" type="button" class="btn btn-ghost btn-sm" title="Hiện / Ẩn token">👁</button>
             <button id="verifyTokenBtn" type="button" class="btn btn-ghost btn-sm">Kiểm tra token</button>
+            <a
+              class="btn btn-ghost btn-sm"
+              href="https://console.apify.com/settings/integrations"
+              target="_blank"
+              rel="noopener noreferrer"
+              title="Mở trang Apify Console để lấy API Token"
+            >🔑 Lấy key ↗</a>
             <button id="clearTokenBtn" type="button" class="btn btn-ghost btn-sm">Xóa</button>
           </div>
         </div>
@@ -92,29 +102,69 @@
 
           <div class="two-col">
             <div>
-              <label for="startDate" class="sub-label">Từ ngày</label>
-              <input id="startDate" type="date" />
+              <label for="startDate" class="sub-label">Từ ngày (dd/mm/yyyy)</label>
+              <div class="date-field">
+                <input
+                  id="startDate"
+                  type="text"
+                  placeholder="dd/mm/yyyy"
+                  inputmode="numeric"
+                  maxlength="10"
+                  autocomplete="off"
+                />
+                <input id="startDatePicker" type="date" class="date-picker-native" tabindex="-1" aria-hidden="true" />
+                <button type="button" class="date-picker-btn" data-picker="startDatePicker" title="Chọn ngày từ lịch">📅</button>
+              </div>
             </div>
             <div>
-              <label for="endDate" class="sub-label">Đến ngày</label>
-              <input id="endDate" type="date" />
+              <label for="endDate" class="sub-label">Đến ngày (dd/mm/yyyy)</label>
+              <div class="date-field">
+                <input
+                  id="endDate"
+                  type="text"
+                  placeholder="dd/mm/yyyy"
+                  inputmode="numeric"
+                  maxlength="10"
+                  autocomplete="off"
+                />
+                <input id="endDatePicker" type="date" class="date-picker-native" tabindex="-1" aria-hidden="true" />
+                <button type="button" class="date-picker-btn" data-picker="endDatePicker" title="Chọn ngày từ lịch">📅</button>
+              </div>
             </div>
           </div>
 
-          <div class="two-col">
+          <div class="three-col">
             <div>
               <label for="maxPosts" class="sub-label">Số bài tối đa / kênh</label>
               <input id="maxPosts" type="number" min="1" max="200" value="50" />
             </div>
             <div>
-              <label for="concurrency" class="sub-label">Luồng chạy song song (1–5)</label>
-              <input id="concurrency" type="number" min="1" max="5" value="3" />
+              <label for="batchSize" class="sub-label" title="Gộp nhiều kênh vào 1 Apify Run giúp tiết kiệm chi phí khởi động & RAM. Chọn 1 để chạy tách từng kênh.">Gom kênh / Run (1–10)</label>
+              <input id="batchSize" type="number" min="1" max="10" value="5" />
+            </div>
+            <div>
+              <label for="concurrency" class="sub-label" title="Gói Apify Free (8 GB RAM) nên để 2 luồng; gói trả phí có thể để 3–5.">Luồng song song (1–5)</label>
+              <input id="concurrency" type="number" min="1" max="5" value="2" />
             </div>
           </div>
 
           <details class="token-details">
-            <summary>Tùy chọn Actor Apify (mặc định: clockworks/tiktok-scraper)</summary>
-            <input id="actorIdInput" type="text" value="clockworks/tiktok-scraper" />
+            <summary>Tùy chọn nâng cao (Actor Apify &amp; Giới hạn RAM)</summary>
+            <div class="two-col advanced-grid">
+              <div>
+                <label for="actorIdInput" class="sub-label">Actor ID</label>
+                <input id="actorIdInput" type="text" value="clockworks/tiktok-scraper" />
+              </div>
+              <div>
+                <label for="memorySelect" class="sub-label">Giới hạn RAM / Run</label>
+                <select id="memorySelect">
+                  <option value="0" selected>Mặc định Actor</option>
+                  <option value="1024">1024 MB (1 GB)</option>
+                  <option value="2048">2048 MB (2 GB)</option>
+                  <option value="4096">4096 MB (4 GB)</option>
+                </select>
+              </div>
+            </div>
           </details>
 
           <div class="action-row">
@@ -158,9 +208,14 @@
           <h2 class="section-title">Kết quả kiểm tra</h2>
           <p id="reportMetaText" class="subtitle"></p>
         </div>
-        <button id="exportExcelBtn" type="button" class="btn btn-success">
-          📥 Tải báo cáo Excel (.xlsx)
-        </button>
+        <div class="results-actions">
+          <button id="retryFailedBtn" type="button" class="btn btn-warn hidden">
+            🔄 Chạy lại kênh lỗi (0)
+          </button>
+          <button id="exportExcelBtn" type="button" class="btn btn-success">
+            📥 Tải báo cáo Excel (.xlsx)
+          </button>
+        </div>
       </div>
 
       <!-- KPI Cards -->
@@ -254,6 +309,9 @@
             </thead>
             <tbody id="postsTbody"></tbody>
           </table>
+          <div id="postsLoadMoreRow" class="load-more-row hidden">
+            <button id="postsLoadMoreBtn" type="button" class="btn btn-ghost btn-sm">Hiển thị thêm bài đăng</button>
+          </div>
         </div>
       </div>
     </section>

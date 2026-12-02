@@ -20,6 +20,11 @@
     return s;
   }
 
+  function formatDmy(isoStr) {
+    const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(isoStr || "").trim());
+    return m ? `${m[3]}/${m[2]}/${m[1]}` : String(isoStr || "");
+  }
+
   function colLetter(n) {
     let s = "";
     let num = n;
@@ -103,7 +108,7 @@
     const metaRows = [
       [
         "Khoảng ngày đăng:",
-        `${startDate} → ${endDate}`,
+        `${formatDmy(startDate)} → ${formatDmy(endDate)}`,
         "Thời điểm kiểm tra:",
         checkedAt,
       ],
@@ -294,7 +299,7 @@
       const vals = [
         idx,
         safeText(`@${p.channel || ""}`),
-        p.date || "",
+        formatDmy(p.date || ""),
         p.checked_at || checkedAt,
         safeText(p.title || ""),
         p.views || 0,

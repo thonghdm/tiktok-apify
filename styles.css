@@ -234,6 +234,74 @@ textarea {
   gap: 12px;
 }
 
+.three-col {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 10px;
+}
+
+@media (max-width: 640px) {
+  .three-col {
+    grid-template-columns: 1fr;
+  }
+}
+
+.advanced-grid {
+  margin-top: 8px;
+}
+
+.date-field {
+  position: relative;
+  display: flex;
+  align-items: center;
+}
+
+.date-field input[type="text"] {
+  padding-right: 38px;
+  font-variant-numeric: tabular-nums;
+}
+
+.date-field input[type="text"].input-invalid {
+  border-color: var(--danger);
+}
+
+.date-picker-native {
+  position: absolute;
+  right: 6px;
+  top: 50%;
+  transform: translateY(-50%);
+  width: 28px;
+  height: 28px;
+  opacity: 0;
+  pointer-events: none;
+  padding: 0;
+  border: 0;
+}
+
+.date-picker-btn {
+  position: absolute;
+  right: 6px;
+  top: 50%;
+  transform: translateY(-50%);
+  width: 28px;
+  height: 28px;
+  border: none;
+  background: transparent;
+  color: var(--muted);
+  border-radius: 6px;
+  cursor: pointer;
+  display: grid;
+  place-items: center;
+  font-size: 14px;
+  line-height: 1;
+  transition: background 0.15s, color 0.15s;
+}
+
+.date-picker-btn:hover {
+  background: var(--surface-2);
+  color: var(--text);
+}
+
 .preset-row {
   display: flex;
   flex-wrap: wrap;
@@ -293,6 +361,7 @@ textarea {
   transition: background 0.15s, opacity 0.15s;
   color: #fff;
   white-space: nowrap;
+  text-decoration: none;
 }
 
 .btn:disabled {
@@ -325,6 +394,14 @@ textarea {
 }
 .btn-danger:hover:not(:disabled) {
   background: #dc2626;
+}
+
+.btn-warn {
+  background: var(--warn);
+  color: #0f172a;
+}
+.btn-warn:hover:not(:disabled) {
+  background: #d97706;
 }
 
 .btn-ghost {
@@ -468,6 +545,13 @@ textarea {
   gap: 12px;
   flex-wrap: wrap;
   margin-bottom: 14px;
+}
+
+.results-actions {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
 }
 
 .section-title {
@@ -636,4 +720,12 @@ td.num {
   text-align: center;
   color: var(--muted);
   padding: 28px !important;
+}
+
+.load-more-row {
+  display: flex;
+  justify-content: center;
+  padding: 12px;
+  border-top: 1px solid var(--border);
+  background: rgba(15, 23, 42, 0.45);
 }
