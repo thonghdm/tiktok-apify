@@ -145,6 +145,59 @@ h1 {
 .hint-inline.ok { color: #34d399; }
 .hint-inline.err { color: #f87171; }
 
+.platform-bar {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+  padding-bottom: 14px;
+  margin-bottom: 16px;
+  border-bottom: 1px solid var(--border);
+}
+
+.platform-bar-label {
+  font-size: 13px;
+  font-weight: 600;
+  color: #e2e8f0;
+}
+
+.platform-pills {
+  display: inline-flex;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.platform-pill {
+  background: #0f172a;
+  color: var(--muted);
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  padding: 6px 14px;
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: all 0.15s;
+}
+
+.platform-pill:hover {
+  border-color: var(--primary);
+  color: var(--text);
+}
+
+.platform-pill.active {
+  background: rgba(59, 130, 246, 0.22);
+  border-color: var(--primary);
+  color: #fff;
+  box-shadow: 0 0 0 1px rgba(59, 130, 246, 0.35);
+}
+
+.results-title-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
 .config-grid {
   display: grid;
   grid-template-columns: 1.15fr 1fr;

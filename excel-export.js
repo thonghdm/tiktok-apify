@@ -1,6 +1,7 @@
 /**
  * Browser-side Excel (.xlsx) generator using ExcelJS.
- * Produces a 2-sheet styled report (Tong Hop Kenh + Chi Tiet Posts) with formulas & hyperlinks.
+ * Produces a 2-sheet styled report (Tong Hop Kenh + Chi Tiet Posts) with formulas & hyperlinks
+ * for TikTok, Facebook Posts, and Facebook Reels.
  */
 (function (global) {
   "use strict";
@@ -53,13 +54,31 @@
     });
   }
 
+  function resolvePlatformMeta(platform) {
+    if (global.TikTokApify && typeof global.TikTokApify.getPlatformConfig === "function") {
+      return global.TikTokApify.getPlatformConfig(platform);
+    }
+    if (platform === "facebook_posts") {
+      return { id: "facebook_posts", label: "Facebook Posts", filePrefix: "facebook_posts", displayPrefix: "" };
+    }
+    if (platform === "facebook_reels") {
+      return { id: "facebook_reels", label: "Facebook Reels", filePrefix: "facebook_reels", displayPrefix: "" };
+    }
+    return { id: "tiktok", label: "TikTok", filePrefix: "tiktok", displayPrefix: "@" };
+  }
+
   async function downloadExcelReport(auditResult) {
     if (!global.ExcelJS) {
       throw new Error("Thư viện ExcelJS chưa tải xong. Vui lòng kiểm tra kết nối mạng và thử lại.");
     }
 
+    const platform = auditResult.platform || "tiktok";
+    const pCfg = resolvePlatformMeta(platform);
+    const isFb = platform === "facebook_posts" || platform === "facebook_reels";
+    const isFbPosts = platform === "facebook_posts";
+
     const wb = new global.ExcelJS.Workbook();
-    wb.creator = "TikTok Channel Interaction Tracker";
+    wb.creator = "TikTok & Facebook Interaction Tracker";
     wb.created = new Date();
 
     const channels = auditResult.channel_summaries || [];
@@ -69,6 +88,9 @@
     const endDate = auditResult.end_date || "";
     const checkedAt = auditResult.checked_at || "";
 
+    const fmtChannel = (ch) =>
+      pCfg.displayPrefix ? `${pCfg.displayPrefix}${ch || ""}` : String(ch || "");
+
     // ── Sheet 1: Tổng hợp theo kênh ──────────────────────────────────────────
     const ws1 = wb.addWorksheet("Tong Hop Kenh", {
       views: [{ state: "frozen", ySplit: 5 }],
@@ -76,7 +98,7 @@
 
     const s1Headers = [
       "STT",
-      "Kênh TikTok",
+      isFb ? "Fanpage / Profile" : "Kênh TikTok",
       "Trạng thái",
       "Followers",
       "Số bài",
@@ -85,10 +107,10 @@
       "Tổng Comments",
       "Tổng Shares",
       "Tổng Saves",
-      "Shares + Saves",
+      "Tổng tương tác",
       "TB Views / Bài",
       "Eng Rate (%)",
-      "Top Post Views",
+      isFbPosts ? "Top Post (TT)" : "Top Post Views",
       "Link Top Post",
       "Ghi chú",
     ];
@@ -99,24 +121,27 @@
     const bRow = ws1.getRow(1);
     bRow.height = 30;
     const bCell = ws1.getCell(1, 1);
-    bCell.value = "BÁO CÁO KIỂM TRA TƯƠNG TÁC KÊNH TIKTOK";
+    bCell.value = `BÁO CÁO KIỂM TRA TƯƠNG TÁC ${pCfg.label.toUpperCase()}`;
     bCell.fill = solidFill("1A1A2E");
     bCell.font = { name: "Calibri", size: 14, bold: true, color: { argb: "FFFFFFFF" } };
     bCell.alignment = { horizontal: "center", vertical: "center" };
 
-    // Metadata rows
+    const metricHeadline = isFbPosts
+      ? `${Number(totals.total_posts || posts.length).toLocaleString("en-US")} bài  |  ${Number(totals.total_interactions || 0).toLocaleString("en-US")} tương tác  |  ${Number(totals.total_views || 0).toLocaleString("en-US")} views`
+      : `${Number(totals.total_posts || posts.length).toLocaleString("en-US")} bài  |  ${Number(totals.total_views || 0).toLocaleString("en-US")} views`;
+
     const metaRows = [
       [
         "Khoảng ngày đăng:",
-        `${formatDmy(startDate)} → ${formatDmy(endDate)}`,
+        `${formatDmy(startDate)} → ${formatDmy(endDate)}  (${pCfg.label})`,
         "Thời điểm kiểm tra:",
         checkedAt,
       ],
       [
-        "Số kênh kiểm tra:",
+        isFb ? "Số Page kiểm tra:" : "Số kênh kiểm tra:",
         `${totals.total_channels || channels.length} (OK: ${totals.succeeded_channels || 0}, Trống: ${totals.empty_channels || 0}, Lỗi: ${totals.failed_channels || 0})`,
-        "Tổng số bài / Views:",
-        `${Number(totals.total_posts || posts.length).toLocaleString("en-US")} bài  |  ${Number(totals.total_views || 0).toLocaleString("en-US")} views`,
+        isFbPosts ? "Tổng bài / Tương tác:" : "Tổng số bài / Views:",
+        metricHeadline,
       ],
     ];
 
@@ -166,10 +191,15 @@
       const statusLabel =
         status === "OK" ? "OK" : status === "No posts" ? "Không có bài" : status === "Error" ? "Lỗi" : status;
       const topUrl = ch.top_post_url || "";
+      const totalInteractions =
+        ch.total_interactions !== undefined
+          ? ch.total_interactions
+          : (ch.total_likes || 0) + (ch.total_comments || 0) + (ch.total_shares || 0) + (ch.total_saves || 0);
+      const topMetric = isFbPosts ? ch.top_post_interactions || 0 : ch.top_post_views || 0;
 
       const vals = [
         idx,
-        safeText(`@${ch.channel || ""}`),
+        safeText(fmtChannel(ch.channel)),
         statusLabel,
         ch.followers !== null && ch.followers !== undefined ? ch.followers : "",
         ch.posts_count || 0,
@@ -178,11 +208,11 @@
         ch.total_comments || 0,
         ch.total_shares || 0,
         ch.total_saves || 0,
-        ch.total_share_save || 0,
+        totalInteractions,
         ch.avg_views || 0,
-        ch.eng_rate || 0,
-        ch.top_post_views || 0,
-        topUrl ? { text: "Mở video", hyperlink: topUrl } : "",
+        ch.eng_rate !== null && ch.eng_rate !== undefined ? ch.eng_rate : "",
+        topMetric,
+        topUrl ? { text: isFb ? "Mở bài viết" : "Mở video", hyperlink: topUrl } : "",
         safeText(ch.error || ""),
       ];
 
@@ -205,7 +235,7 @@
           if (typeof val === "number") c.numFmt = "#,##0";
         } else if (ci === 13) {
           c.alignment = { horizontal: "right", vertical: "center" };
-          c.numFmt = "0.00";
+          if (typeof val === "number") c.numFmt = "0.00";
         } else if (ci === 15 && topUrl) {
           c.font = { name: "Calibri", size: 10, color: { argb: "FF2563EB" }, underline: true };
           c.alignment = { horizontal: "center", vertical: "center" };
@@ -223,7 +253,7 @@
 
       tRow.getCell(1).value = "";
       tRow.getCell(2).value = "TỔNG CỘNG";
-      tRow.getCell(3).value = `${channels.length} kênh`;
+      tRow.getCell(3).value = `${channels.length} ${isFb ? "page" : "kênh"}`;
 
       for (const ci of [4, 5, 6, 7, 8, 9, 10, 11]) {
         const col = colLetter(ci);
@@ -258,7 +288,7 @@
       ws1.autoFilter = `A${hdrRow1}:${colLetter(nCols1)}${dataEnd1}`;
     }
 
-    const s1Widths = [6, 22, 15, 13, 10, 15, 13, 15, 13, 13, 15, 15, 13, 15, 15, 32];
+    const s1Widths = [6, 24, 15, 13, 10, 15, 13, 15, 13, 13, 16, 15, 13, 15, 15, 32];
     s1Widths.forEach((w, i) => {
       ws1.getColumn(i + 1).width = w;
     });
@@ -270,7 +300,7 @@
 
     const s2Headers = [
       "STT",
-      "Kênh TikTok",
+      isFb ? "Fanpage / Profile" : "Kênh TikTok",
       "Ngày đăng",
       "Thời điểm kiểm tra",
       "Nội dung / Caption",
@@ -279,12 +309,12 @@
       "Comments",
       "Shares",
       "Saves",
-      "Shares + Saves",
+      "Tổng tương tác",
       "Eng Rate (%)",
       "Thời lượng (s)",
       "Nhạc / Sound",
       "Hashtags",
-      "Link Video",
+      isFb ? "Link Bài viết" : "Link Video",
     ];
     const nCols2 = s2Headers.length;
     styleHeaderRow(ws2, 1, s2Headers);
@@ -295,24 +325,28 @@
       const row = ws2.getRow(r);
       row.height = 24;
       const url = p.url || "";
+      const totalInteractions =
+        p.total_interactions !== undefined
+          ? p.total_interactions
+          : (p.likes || 0) + (p.comments || 0) + (p.shares || 0) + (p.saves || 0);
 
       const vals = [
         idx,
-        safeText(`@${p.channel || ""}`),
+        safeText(fmtChannel(p.channel)),
         formatDmy(p.date || ""),
         p.checked_at || checkedAt,
         safeText(p.title || ""),
-        p.views || 0,
+        isFbPosts && p.has_views === false ? "" : p.views || 0,
         p.likes || 0,
         p.comments || 0,
         p.shares || 0,
         p.saves || 0,
-        p.share_save || 0,
-        p.eng_rate || 0,
+        totalInteractions,
+        p.eng_rate !== null && p.eng_rate !== undefined ? p.eng_rate : "",
         p.duration || 0,
         safeText(p.sound || ""),
         safeText(p.hashtags || ""),
-        url ? { text: "Mở TikTok", hyperlink: url } : "",
+        url ? { text: isFb ? "Mở Facebook" : "Mở TikTok", hyperlink: url } : "",
       ];
 
       const isEven = idx % 2 === 0;
@@ -330,10 +364,10 @@
           c.alignment = { horizontal: "left", vertical: "center", wrapText: true };
         } else if ([6, 7, 8, 9, 10, 11, 13].includes(ci)) {
           c.alignment = { horizontal: "right", vertical: "center" };
-          c.numFmt = "#,##0";
+          if (typeof val === "number") c.numFmt = "#,##0";
         } else if (ci === 12) {
           c.alignment = { horizontal: "right", vertical: "center" };
-          c.numFmt = "0.00";
+          if (typeof val === "number") c.numFmt = "0.00";
         } else if (ci === 16 && url) {
           c.font = { name: "Calibri", size: 10, color: { argb: "FF2563EB" }, underline: true };
           c.alignment = { horizontal: "center", vertical: "center" };
@@ -347,7 +381,7 @@
       ws2.autoFilter = `A1:${colLetter(nCols2)}${posts.length + 1}`;
     }
 
-    const s2Widths = [6, 20, 13, 20, 46, 14, 12, 13, 12, 12, 15, 13, 14, 24, 28, 14];
+    const s2Widths = [6, 22, 13, 20, 46, 14, 12, 13, 12, 12, 16, 13, 14, 24, 28, 15];
     s2Widths.forEach((w, i) => {
       ws2.getColumn(i + 1).width = w;
     });
@@ -360,7 +394,7 @@
     const d = new Date();
     const pad = (n) => String(n).padStart(2, "0");
     const stamp = `${d.getFullYear()}${pad(d.getMonth() + 1)}${pad(d.getDate())}_${pad(d.getHours())}${pad(d.getMinutes())}`;
-    const filename = `tiktok_report_${startDate}_to_${endDate}_${stamp}.xlsx`;
+    const filename = `${pCfg.filePrefix}_report_${startDate}_to_${endDate}_${stamp}.xlsx`;
 
     const url = URL.createObjectURL(blob);
     const a = document.createElement("a");

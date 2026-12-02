@@ -4,11 +4,13 @@
   const $ = (id) => document.getElementById(id);
   const STORAGE_TOKEN_KEY = "tiktok_tracker_apify_token";
   const STORAGE_CHANNELS_KEY = "tiktok_tracker_channels_draft";
+  const STORAGE_PLATFORM_KEY = "tiktok_tracker_platform";
   const STORAGE_LAST_REPORT_KEY = "tiktok_tracker_last_report";
   const POSTS_PAGE_SIZE = 200;
 
   let isRunning = false;
   let abortController = null;
+  let activePlatform = "tiktok";
   let activeTab = "channels";
   let currentReport = null;
   let postsVisibleLimit = POSTS_PAGE_SIZE;
@@ -16,12 +18,44 @@
 
   const fmt = (n) => (n === null || n === undefined || n === "" ? "—" : Number(n).toLocaleString("en-US"));
 
+  const PLATFORM_UI = {
+    tiktok: {
+      label: "Danh sách kênh TikTok",
+      placeholder:
+        "Nhập mỗi dòng 1 kênh (hỗ trợ @username, username, hoặc link TikTok)\nVí dụ:\n@kenh_tiktok_1\nkenh_tiktok_2\nhttps://www.tiktok.com/@kenh_tiktok_3",
+      note: "",
+      unit: "kênh",
+    },
+    facebook_posts: {
+      label: "Danh sách Fanpage / Profile Facebook",
+      placeholder:
+        "Nhập mỗi dòng 1 link Fanpage hoặc username (chỉ hỗ trợ trang công khai)\nVí dụ:\nhttps://www.facebook.com/huiyitea.t001\nhuiyitea.t002\nhttps://www.facebook.com/profile.php?id=1000123456789",
+      note: "Chỉ hỗ trợ Fanpage/Profile công khai · Bài ảnh/chữ không có Views & Saves công khai.",
+      unit: "page",
+    },
+    facebook_reels: {
+      label: "Danh sách Fanpage / Profile Facebook Reels",
+      placeholder:
+        "Nhập mỗi dòng 1 link Fanpage hoặc username (tool tự trỏ sang /reels/)\nVí dụ:\nhttps://www.facebook.com/huiyitea.t001\nhttps://www.facebook.com/huiyitea.t001/reels/\nhuiyitea.t002",
+      note: "Tự động trỏ sang tab /reels/ của Fanpage công khai · Có Views, Likes, Comments, Shares.",
+      unit: "page",
+    },
+  };
+
   function escapeHtml(str) {
     return String(str ?? "")
       .replace(/&/g, "&amp;")
       .replace(/</g, "&lt;")
       .replace(/>/g, "&gt;")
       .replace(/"/g, "&quot;");
+  }
+
+  function fmtChannel(ch, platform) {
+    return window.TikTokApify.formatChannelDisplay(ch, platform || "tiktok");
+  }
+
+  function channelsDraftKey(platform) {
+    return platform === "tiktok" ? STORAGE_CHANNELS_KEY : `${STORAGE_CHANNELS_KEY}_${platform}`;
   }
 
   function toIsoDate(d) {
@@ -84,8 +118,6 @@
       document.querySelectorAll("#datePresets .chip").forEach((c) => c.classList.remove("active"));
     };
 
-    // Auto-insert "/" when typing continuous digits (e.g. 05112026 -> 05/11/2026)
-    // while still allowing manual single-digit typing like 5/3/2026
     textEl.addEventListener("input", (e) => {
       clearPresetActive();
       if (e.inputType === "deleteContentBackward" || e.inputType === "deleteContentForward") {
@@ -167,11 +199,38 @@
 
   function updateChannelCount() {
     const text = $("channelsInput").value;
-    const handles = window.TikTokApify.parseChannels(text);
-    $("channelCountBadge").textContent = `${handles.length} kênh hợp lệ`;
+    const handles = window.TikTokApify.parseChannels(text, activePlatform);
+    const ui = PLATFORM_UI[activePlatform] || PLATFORM_UI.tiktok;
+    $("channelCountBadge").textContent = `${handles.length} ${ui.unit} hợp lệ`;
     try {
-      localStorage.setItem(STORAGE_CHANNELS_KEY, text);
+      localStorage.setItem(channelsDraftKey(activePlatform), text);
     } catch (_) {}
+  }
+
+  function applyPlatformUI(platform, { loadDraft = true, resetActor = true } = {}) {
+    const cfg = window.TikTokApify.getPlatformConfig(platform);
+    const ui = PLATFORM_UI[cfg.id] || PLATFORM_UI.tiktok;
+    activePlatform = cfg.id;
+
+    document.querySelectorAll("#platformSwitch .platform-pill").forEach((btn) => {
+      btn.classList.toggle("active", btn.dataset.platform === activePlatform);
+    });
+
+    $("channelsInputLabel").textContent = ui.label;
+    $("channelsInput").placeholder = ui.placeholder;
+    $("platformNote").textContent = ui.note;
+
+    if (resetActor) {
+      $("actorIdInput").value = cfg.defaultActorId;
+    }
+    if (loadDraft) {
+      $("channelsInput").value = localStorage.getItem(channelsDraftKey(activePlatform)) || "";
+    }
+    try {
+      localStorage.setItem(STORAGE_PLATFORM_KEY, activePlatform);
+    } catch (_) {}
+
+    updateChannelCount();
   }
 
   function persistReportSnapshot(report) {
@@ -181,9 +240,7 @@
         logs: (report.logs || []).slice(-120),
       });
       localStorage.setItem(STORAGE_LAST_REPORT_KEY, JSON.stringify(copy));
-    } catch (_) {
-      // Ignore QuotaExceededError on very large reports
-    }
+    } catch (_) {}
   }
 
   function loadSavedReport() {
@@ -192,6 +249,7 @@
       if (!raw) return null;
       const parsed = JSON.parse(raw);
       if (!parsed || !Array.isArray(parsed.channel_summaries)) return null;
+      if (!parsed.platform) parsed.platform = "tiktok";
       if (parsed.status === "running") {
         parsed.status = "cancelled";
         parsed.active_channels = [];
@@ -242,6 +300,9 @@
     $("startBtn").disabled = running;
     $("startBtn").textContent = running ? buttonLabel || "⏳ Đang kiểm tra..." : "🚀 Bắt đầu kiểm tra";
     $("cancelBtn").classList.toggle("hidden", !running);
+    document.querySelectorAll("#platformSwitch .platform-pill").forEach((btn) => {
+      btn.disabled = running;
+    });
     updateRetryFailedButton(currentReport);
   }
 
@@ -255,27 +316,30 @@
 
   function renderProgress(report) {
     $("progressCard").classList.remove("hidden");
+    const platform = report.platform || "tiktok";
+    const pCfg = window.TikTokApify.getPlatformConfig(platform);
+    const unit = window.TikTokApify.isFacebookPlatform(platform) ? "page" : "kênh";
     const pct =
       report.total_channels > 0
         ? Math.min(100, Math.round((report.completed_channels / report.total_channels) * 100))
         : 0;
 
     const statusTitle = {
-      running: `Đang kiểm tra ${report.completed_channels} / ${report.total_channels} kênh...`,
-      completed: `Hoàn tất kiểm tra ${report.completed_channels} / ${report.total_channels} kênh`,
-      cancelled: `Đã dừng (${report.completed_channels} / ${report.total_channels} kênh đã hoàn tất)`,
+      running: `Đang kiểm tra ${report.completed_channels} / ${report.total_channels} ${unit}...`,
+      completed: `Hoàn tất kiểm tra ${report.completed_channels} / ${report.total_channels} ${unit}`,
+      cancelled: `Đã dừng (${report.completed_channels} / ${report.total_channels} ${unit} đã hoàn tất)`,
       failed: `Kiểm tra gặp lỗi: ${report.error || ""}`,
     }[report.status] || report.status;
 
     $("progressTitle").textContent = statusTitle;
-    $("progressMeta").textContent = `${isoToDmy(report.start_date)} → ${isoToDmy(report.end_date)}`;
+    $("progressMeta").textContent = `${pCfg.label} · ${isoToDmy(report.start_date)} → ${isoToDmy(report.end_date)}`;
     $("progressPercent").textContent = `${pct}%`;
     $("progressBar").style.width = `${pct}%`;
 
     const activeEl = $("activeChannelsRow");
     if (report.active_channels && report.active_channels.length > 0) {
       activeEl.innerHTML = report.active_channels
-        .map((c) => `<span class="badge badge-info">⏳ @${escapeHtml(c)}</span>`)
+        .map((c) => `<span class="badge badge-info">⏳ ${escapeHtml(fmtChannel(c, platform))}</span>`)
         .join("");
     } else {
       activeEl.innerHTML = "";
@@ -299,9 +363,18 @@
       return;
     }
 
+    const platform = report.platform || "tiktok";
+    const pCfg = window.TikTokApify.getPlatformConfig(platform);
+    const isFb = window.TikTokApify.isFacebookPlatform(platform);
+    const isFbPosts = platform === "facebook_posts";
+
     $("resultsSection").classList.remove("hidden");
     $("exportExcelBtn").disabled = !hasData;
     updateRetryFailedButton(report);
+
+    $("reportPlatformBadge").textContent = pCfg.label;
+    $("channelsColName").textContent = isFb ? "Fanpage / Profile" : "Kênh TikTok";
+    $("postsColName").textContent = isFb ? "Page / Profile" : "Kênh";
 
     const t = report.totals || {};
     $("reportMetaText").textContent =
@@ -311,16 +384,34 @@
     $("kpiChannelsSub").textContent = `Trống: ${t.empty_channels || 0} · Lỗi: ${t.failed_channels || 0}`;
 
     $("kpiPosts").textContent = fmt(t.total_posts || 0);
-    $("kpiPostsSub").textContent = `Eng Rate TB: ${t.eng_rate || 0}%`;
+    if (t.eng_rate !== null && t.eng_rate !== undefined && (!isFbPosts || t.total_views > 0)) {
+      $("kpiPostsSub").textContent = `Eng Rate TB: ${t.eng_rate}%`;
+    } else {
+      $("kpiPostsSub").textContent = `TB ${fmt(t.avg_interactions_per_post || 0)} tương tác / bài`;
+    }
 
-    $("kpiViews").textContent = fmt(t.total_views || 0);
-    $("kpiViewsSub").textContent = `TB ${fmt(t.avg_views_per_post || 0)} views / bài`;
+    if (isFbPosts) {
+      $("kpiViewsLabel").textContent = "Tổng Tương Tác";
+      $("kpiViews").textContent = fmt(t.total_interactions || 0);
+      $("kpiViewsSub").textContent = `TB ${fmt(t.avg_interactions_per_post || 0)} TT / bài · Views video: ${fmt(t.total_views || 0)}`;
+    } else {
+      $("kpiViewsLabel").textContent = "Tổng Views";
+      $("kpiViews").textContent = fmt(t.total_views || 0);
+      $("kpiViewsSub").textContent = `TB ${fmt(t.avg_views_per_post || 0)} views / bài`;
+    }
 
     $("kpiComments").textContent = fmt(t.total_comments || 0);
     $("kpiCommentsSub").textContent = `Likes: ${fmt(t.total_likes || 0)}`;
 
-    $("kpiShareSave").textContent = fmt(t.total_share_save || 0);
-    $("kpiShareSaveSub").textContent = `Shares: ${fmt(t.total_shares || 0)} · Saves: ${fmt(t.total_saves || 0)}`;
+    if (isFb) {
+      $("kpiShareSaveLabel").textContent = "Tổng Shares";
+      $("kpiShareSave").textContent = fmt(t.total_shares || 0);
+      $("kpiShareSaveSub").textContent = "Facebook không công khai Saves";
+    } else {
+      $("kpiShareSaveLabel").textContent = "Tổng Shares + Saves";
+      $("kpiShareSave").textContent = fmt(t.total_share_save || 0);
+      $("kpiShareSaveSub").textContent = `Shares: ${fmt(t.total_shares || 0)} · Saves: ${fmt(t.total_saves || 0)}`;
+    }
 
     $("tabChannelsCount").textContent = (report.channel_summaries || []).length;
     $("tabPostsCount").textContent = (report.posts || []).length;
@@ -329,41 +420,60 @@
     const prevVal = chFilter.value;
     const chNames = (report.channel_summaries || []).map((c) => c.channel);
     chFilter.innerHTML =
-      `<option value="">Tất cả kênh (${chNames.length})</option>` +
-      chNames.map((c) => `<option value="${escapeHtml(c)}">@${escapeHtml(c)}</option>`).join("");
+      `<option value="">Tất cả ${isFb ? "page" : "kênh"} (${chNames.length})</option>` +
+      chNames
+        .map((c) => `<option value="${escapeHtml(c)}">${escapeHtml(fmtChannel(c, platform))}</option>`)
+        .join("");
     if (chNames.includes(prevVal)) chFilter.value = prevVal;
 
     renderActiveTable();
   }
 
-  function updateSortOptions() {
+  function updateSortOptions(platform) {
     const sel = $("sortSelect");
+    const isFbPosts = (platform || currentReport?.platform || activePlatform) === "facebook_posts";
     if (activeTab === "channels") {
       sel.innerHTML = `
         <option value="total_views">Sắp xếp: Tổng Views ↓</option>
+        <option value="total_interactions">Sắp xếp: Tổng tương tác ↓</option>
         <option value="posts_count">Sắp xếp: Số bài ↓</option>
+        <option value="total_likes">Sắp xếp: Likes ↓</option>
         <option value="total_comments">Sắp xếp: Comments ↓</option>
-        <option value="total_share_save">Sắp xếp: Shares + Saves ↓</option>
+        <option value="total_shares">Sắp xếp: Shares ↓</option>
         <option value="avg_views">Sắp xếp: TB Views / bài ↓</option>
         <option value="eng_rate">Sắp xếp: Eng Rate ↓</option>
         <option value="followers">Sắp xếp: Followers ↓</option>
       `;
+      if (isFbPosts) sel.value = "total_interactions";
     } else {
       sel.innerHTML = `
         <option value="views">Sắp xếp: Views ↓</option>
+        <option value="total_interactions">Sắp xếp: Tổng tương tác ↓</option>
+        <option value="likes">Sắp xếp: Likes ↓</option>
         <option value="comments">Sắp xếp: Comments ↓</option>
-        <option value="share_save">Sắp xếp: Shares + Saves ↓</option>
         <option value="shares">Sắp xếp: Shares ↓</option>
         <option value="saves">Sắp xếp: Saves ↓</option>
-        <option value="likes">Sắp xếp: Likes ↓</option>
         <option value="eng_rate">Sắp xếp: Eng Rate ↓</option>
         <option value="date">Sắp xếp: Ngày đăng mới nhất ↓</option>
       `;
+      if (isFbPosts) sel.value = "total_interactions";
     }
+  }
+
+  function getInteractions(obj, isChannel) {
+    if (obj.total_interactions !== undefined && obj.total_interactions !== null) {
+      return obj.total_interactions;
+    }
+    if (isChannel) {
+      return (obj.total_likes || 0) + (obj.total_comments || 0) + (obj.total_shares || 0) + (obj.total_saves || 0);
+    }
+    return (obj.likes || 0) + (obj.comments || 0) + (obj.shares || 0) + (obj.saves || 0);
   }
 
   function renderActiveTable() {
     if (!currentReport) return;
+    const platform = currentReport.platform || "tiktok";
+    const isFbPosts = platform === "facebook_posts";
     const q = ($("searchInput").value || "").trim().toLowerCase();
     const sortBy = $("sortSelect").value;
 
@@ -376,7 +486,11 @@
             (c.error || "").toLowerCase().includes(q)
         );
       }
-      rows.sort((a, b) => (Number(b[sortBy]) || 0) - (Number(a[sortBy]) || 0));
+      rows.sort((a, b) => {
+        const va = sortBy === "total_interactions" ? getInteractions(a, true) : Number(a[sortBy]) || 0;
+        const vb = sortBy === "total_interactions" ? getInteractions(b, true) : Number(b[sortBy]) || 0;
+        return vb - va;
+      });
 
       const tbody = $("channelsTbody");
       if (rows.length === 0) {
@@ -391,24 +505,34 @@
               : c.status === "No posts"
               ? `<span class="badge badge-warn" title="${escapeHtml(c.error)}">Không có bài</span>`
               : `<span class="badge badge-err" title="${escapeHtml(c.error)}">Lỗi</span>`;
+          const interactions = getInteractions(c, true);
+          const showDashViews = isFbPosts && c.has_views === false && !c.total_views;
+          const engDisplay =
+            c.eng_rate === null || c.eng_rate === undefined
+              ? "—"
+              : `${Number(c.eng_rate).toFixed(2)}%`;
+          const topMetricText =
+            isFbPosts && !c.top_post_views
+              ? `${fmt(c.top_post_interactions || 0)} TT`
+              : fmt(c.top_post_views);
           const topLink = c.top_post_url
-            ? `<a class="link-btn" href="${escapeHtml(c.top_post_url)}" target="_blank" rel="noopener">${fmt(c.top_post_views)} ↗</a>`
+            ? `<a class="link-btn" href="${escapeHtml(c.top_post_url)}" target="_blank" rel="noopener">${topMetricText} ↗</a>`
             : "—";
           return `
             <tr>
               <td>${idx + 1}</td>
-              <td><strong>@${escapeHtml(c.channel)}</strong></td>
+              <td><strong>${escapeHtml(fmtChannel(c.channel, platform))}</strong></td>
               <td>${badge}</td>
               <td class="num">${fmt(c.followers)}</td>
               <td class="num">${fmt(c.posts_count)}</td>
-              <td class="num"><strong>${fmt(c.total_views)}</strong></td>
+              <td class="num"><strong>${showDashViews ? "—" : fmt(c.total_views)}</strong></td>
               <td class="num">${fmt(c.total_likes)}</td>
               <td class="num">${fmt(c.total_comments)}</td>
               <td class="num">${fmt(c.total_shares)}</td>
-              <td class="num">${fmt(c.total_saves)}</td>
-              <td class="num"><strong>${fmt(c.total_share_save)}</strong></td>
-              <td class="num">${fmt(c.avg_views)}</td>
-              <td class="num">${Number(c.eng_rate || 0).toFixed(2)}%</td>
+              <td class="num">${isFbPosts || platform === "facebook_reels" ? "—" : fmt(c.total_saves)}</td>
+              <td class="num"><strong>${fmt(interactions)}</strong></td>
+              <td class="num">${showDashViews ? "—" : fmt(c.avg_views)}</td>
+              <td class="num">${engDisplay}</td>
               <td>${topLink}</td>
             </tr>
           `;
@@ -431,7 +555,11 @@
       if (sortBy === "date") {
         rows.sort((a, b) => String(b.date || "").localeCompare(String(a.date || "")));
       } else {
-        rows.sort((a, b) => (Number(b[sortBy]) || 0) - (Number(a[sortBy]) || 0));
+        rows.sort((a, b) => {
+          const va = sortBy === "total_interactions" ? getInteractions(a, false) : Number(a[sortBy]) || 0;
+          const vb = sortBy === "total_interactions" ? getInteractions(b, false) : Number(b[sortBy]) || 0;
+          return vb - va;
+        });
       }
 
       const tbody = $("postsTbody");
@@ -451,19 +579,25 @@
           const link = p.url
             ? `<a class="link-btn" href="${escapeHtml(p.url)}" target="_blank" rel="noopener">Mở ↗</a>`
             : "—";
+          const interactions = getInteractions(p, false);
+          const showDashViews = isFbPosts && p.has_views === false && !p.views;
+          const engDisplay =
+            p.eng_rate === null || p.eng_rate === undefined
+              ? "—"
+              : `${Number(p.eng_rate).toFixed(2)}%`;
           return `
             <tr>
               <td>${idx + 1}</td>
-              <td><strong>@${escapeHtml(p.channel)}</strong></td>
+              <td><strong>${escapeHtml(fmtChannel(p.channel, platform))}</strong></td>
               <td style="white-space:nowrap">${escapeHtml(isoToDmy(p.date))}</td>
               <td class="caption-cell" title="${escapeHtml(cap)}">${escapeHtml(cap)}</td>
-              <td class="num"><strong>${fmt(p.views)}</strong></td>
+              <td class="num"><strong>${showDashViews ? "—" : fmt(p.views)}</strong></td>
               <td class="num">${fmt(p.likes)}</td>
               <td class="num">${fmt(p.comments)}</td>
               <td class="num">${fmt(p.shares)}</td>
-              <td class="num">${fmt(p.saves)}</td>
-              <td class="num"><strong>${fmt(p.share_save)}</strong></td>
-              <td class="num">${Number(p.eng_rate || 0).toFixed(2)}%</td>
+              <td class="num">${isFbPosts || platform === "facebook_reels" ? "—" : fmt(p.saves)}</td>
+              <td class="num"><strong>${fmt(interactions)}</strong></td>
+              <td class="num">${engDisplay}</td>
               <td>${link}</td>
             </tr>
           `;
@@ -493,31 +627,45 @@
     sel.innerHTML =
       `<option value="">Lịch sử phiên (${sessionReports.length})</option>` +
       sessionReports
-        .map(
-          (r, i) =>
+        .map((r, i) => {
+          const pCfg = window.TikTokApify.getPlatformConfig(r.platform || "tiktok");
+          const unit = window.TikTokApify.isFacebookPlatform(r.platform) ? "page" : "kênh";
+          return (
             `<option value="${i}" ${r === currentReport ? "selected" : ""}>` +
-            `${(r.started_at || "").slice(11, 16)} · ${r.total_channels} kênh (${isoToDmy(r.start_date)} → ${isoToDmy(r.end_date)}) [${r.status}]` +
+            `[${pCfg.shortLabel}] ${(r.started_at || "").slice(11, 16)} · ${r.total_channels} ${unit} (${isoToDmy(r.start_date)} → ${isoToDmy(r.end_date)}) [${r.status}]` +
             `</option>`
-        )
+          );
+        })
         .join("");
   }
 
   function logChannelDone(report, summary) {
+    const platform = report.platform || "tiktok";
+    const name = fmtChannel(summary.channel, platform);
     if (summary.status === "OK") {
-      addLog(
-        report,
-        `@${summary.channel}: ${summary.posts_count} bài | ${fmt(summary.total_views)} views | ${fmt(summary.total_comments)} comments | ${fmt(summary.total_share_save)} shares+saves`,
-        "success"
-      );
+      if (platform === "facebook_posts") {
+        addLog(
+          report,
+          `${name}: ${summary.posts_count} bài | ${fmt(getInteractions(summary, true))} tương tác (${fmt(summary.total_likes)} likes, ${fmt(summary.total_comments)} cmt, ${fmt(summary.total_shares)} shares)`,
+          "success"
+        );
+      } else {
+        addLog(
+          report,
+          `${name}: ${summary.posts_count} bài | ${fmt(summary.total_views)} views | ${fmt(summary.total_comments)} comments | ${fmt(summary.total_share_save)} shares+saves`,
+          "success"
+        );
+      }
     } else if (summary.status === "No posts") {
-      addLog(report, `@${summary.channel}: Không có bài đăng trong khoảng thời gian này.`, "warn");
+      addLog(report, `${name}: Không có bài đăng trong khoảng thời gian này.`, "warn");
     } else {
-      addLog(report, `@${summary.channel}: Lỗi — ${summary.error}`, "error");
+      addLog(report, `${name}: Lỗi — ${summary.error}`, "error");
     }
   }
 
   function logRetryEvent(report, ev) {
-    const label = (ev.channels || []).map((c) => `@${c}`).join(", ");
+    const platform = report.platform || "tiktok";
+    const label = (ev.channels || []).map((c) => fmtChannel(c, platform)).join(", ");
     const secs = Math.max(1, Math.round((ev.delayMs || 0) / 1000));
     if (ev.kind === "poll") {
       addLog(
@@ -546,13 +694,17 @@
     }
     saveTokenIfAllowed();
 
-    const channels = window.TikTokApify.parseChannels($("channelsInput").value);
+    const platform = activePlatform;
+    const pCfg = window.TikTokApify.getPlatformConfig(platform);
+    const unit = window.TikTokApify.isFacebookPlatform(platform) ? "page" : "kênh";
+
+    const channels = window.TikTokApify.parseChannels($("channelsInput").value, platform);
     if (channels.length === 0) {
-      showError("Vui lòng nhập ít nhất 1 kênh TikTok hợp lệ.");
+      showError(`Vui lòng nhập ít nhất 1 ${pCfg.entityLabel} hợp lệ.`);
       return;
     }
     if (channels.length > 100) {
-      showError("Tối đa 100 kênh mỗi lần kiểm tra.");
+      showError(`Tối đa 100 ${unit} mỗi lần kiểm tra.`);
       return;
     }
 
@@ -571,9 +723,10 @@
     const batchSize = Math.max(1, Math.min(10, parseInt($("batchSize").value, 10) || 5));
     const concurrency = Math.max(1, Math.min(5, parseInt($("concurrency").value, 10) || 2));
     const memoryMbytes = parseInt($("memorySelect").value, 10) || 0;
-    const actorId = $("actorIdInput").value.trim() || "clockworks/tiktok-scraper";
+    const actorId = $("actorIdInput").value.trim() || pCfg.defaultActorId;
 
     const report = {
+      platform,
       status: "running",
       start_date: startDate,
       end_date: endDate,
@@ -585,9 +738,10 @@
       logs: [],
       channel_summaries: [],
       posts: [],
-      totals: window.TikTokApify.computeTotals([], []),
+      totals: window.TikTokApify.computeTotals([], [], platform),
       error: "",
       config: {
+        platform,
         max_posts: maxPosts,
         batch_size: batchSize,
         concurrency,
@@ -600,13 +754,14 @@
     const memNote = memoryMbytes > 0 ? `, RAM ${memoryMbytes}MB` : "";
     addLog(
       report,
-      `Bắt đầu kiểm tra ${channels.length} kênh (${isoToDmy(startDate)} → ${isoToDmy(endDate)}, tối đa ${maxPosts} bài/kênh, gom ${batchSize} kênh/run ≈ ${totalRuns} run, ${concurrency} luồng${memNote}).`,
+      `[${pCfg.label}] Bắt đầu kiểm tra ${channels.length} ${unit} (${isoToDmy(startDate)} → ${isoToDmy(endDate)}, tối đa ${maxPosts} bài/${unit}, gom ${batchSize} ${unit}/run ≈ ${totalRuns} run, ${concurrency} luồng${memNote}).`,
       "info"
     );
 
     postsVisibleLimit = POSTS_PAGE_SIZE;
     currentReport = report;
     sessionReports.unshift(report);
+    updateSortOptions(platform);
     refreshHistoryDropdown();
     setRunningUI(true);
     renderProgress(report);
@@ -617,6 +772,7 @@
     try {
       const finalResult = await window.TikTokApify.runChannelAudit({
         token,
+        platform,
         actorId,
         channels,
         startDate,
@@ -632,7 +788,7 @@
             if (ev.channels.length > 1) {
               addLog(
                 report,
-                `Đang chạy batch ${ev.channels.length} kênh: ${ev.channels.map((c) => `@${c}`).join(", ")}...`,
+                `Đang chạy batch ${ev.channels.length} ${unit}: ${ev.channels.map((c) => fmtChannel(c, platform)).join(", ")}...`,
                 "info"
               );
             }
@@ -641,7 +797,7 @@
               report.active_channels.push(ev.channel);
             }
             if (batchSize === 1) {
-              addLog(report, `Đang cào kênh @${ev.channel}...`, "info");
+              addLog(report, `Đang cào ${unit} ${fmtChannel(ev.channel, platform)}...`, "info");
             }
           } else if (ev.type === "retry") {
             logRetryEvent(report, ev);
@@ -651,12 +807,12 @@
             report.channel_summaries.push(ev.summary);
             report.posts.push(...ev.posts);
             report.checked_at = window.TikTokApify.nowLocalTimestamp();
-            report.totals = window.TikTokApify.computeTotals(report.channel_summaries, report.posts);
+            report.totals = window.TikTokApify.computeTotals(report.channel_summaries, report.posts, platform);
             logChannelDone(report, ev.summary);
             persistReportSnapshot(report);
           } else if (ev.type === "channel_aborted") {
             report.active_channels = report.active_channels.filter((c) => c !== ev.channel);
-            addLog(report, `Đã hủy kênh @${ev.channel}.`, "warn");
+            addLog(report, `Đã hủy ${fmtChannel(ev.channel, platform)}.`, "warn");
           }
           renderProgress(report);
           renderResults(report);
@@ -673,7 +829,7 @@
         report.status = "cancelled";
         addLog(
           report,
-          `Đã dừng theo yêu cầu. Đã lưu kết quả của ${report.completed_channels}/${report.total_channels} kênh.`,
+          `Đã dừng theo yêu cầu. Đã lưu kết quả của ${report.completed_channels}/${report.total_channels} ${unit}.`,
           "warn"
         );
       } else {
@@ -681,11 +837,15 @@
         const t = report.totals;
         const errHint =
           t.failed_channels > 0
-            ? ` (có ${t.failed_channels} kênh lỗi — bấm "Chạy lại kênh lỗi" để thử lại riêng từng kênh)`
+            ? ` (có ${t.failed_channels} ${unit} lỗi — bấm "Chạy lại kênh lỗi" để thử lại riêng từng ${unit})`
             : "";
+        const metricSummary =
+          platform === "facebook_posts"
+            ? `${fmt(t.total_interactions)} tổng tương tác`
+            : `${fmt(t.total_views)} tổng views`;
         addLog(
           report,
-          `Hoàn tất! ${t.total_channels} kênh, ${t.total_posts} bài, ${fmt(t.total_views)} tổng views.${errHint}`,
+          `Hoàn tất! ${t.total_channels} ${unit}, ${t.total_posts} bài, ${metricSummary}.${errHint}`,
           t.failed_channels > 0 ? "warn" : "success"
         );
       }
@@ -717,6 +877,10 @@
     }
 
     const report = currentReport;
+    const platform = report.platform || "tiktok";
+    const pCfg = window.TikTokApify.getPlatformConfig(platform);
+    const unit = window.TikTokApify.isFacebookPlatform(platform) ? "page" : "kênh";
+
     const failedChannels = (report.channel_summaries || [])
       .filter((c) => c.status === "Error")
       .map((c) => c.channel);
@@ -727,7 +891,7 @@
     const maxPosts = cfg.max_posts || Math.max(1, Math.min(200, parseInt($("maxPosts").value, 10) || 50));
     const concurrency = Math.max(1, Math.min(5, parseInt($("concurrency").value, 10) || cfg.concurrency || 2));
     const memoryMbytes = parseInt($("memorySelect").value, 10) || cfg.memory_mbytes || 0;
-    const actorId = $("actorIdInput").value.trim() || cfg.actor_id || "clockworks/tiktok-scraper";
+    const actorId = cfg.actor_id || pCfg.defaultActorId;
 
     report.status = "running";
     report.active_channels = [];
@@ -736,7 +900,7 @@
 
     addLog(
       report,
-      `🔄 Chạy lại ${failedChannels.length} kênh lỗi ở chế độ tách riêng (1 kênh/run, ${concurrency} luồng): ${failedChannels.map((c) => `@${c}`).join(", ")}`,
+      `🔄 Chạy lại ${failedChannels.length} ${unit} lỗi ở chế độ tách riêng (1 ${unit}/run, ${concurrency} luồng): ${failedChannels.map((c) => fmtChannel(c, platform)).join(", ")}`,
       "info"
     );
 
@@ -749,13 +913,14 @@
     try {
       await window.TikTokApify.runChannelAudit({
         token,
+        platform,
         actorId,
         channels: failedChannels,
         startDate: report.start_date,
         endDate: report.end_date,
         maxPostsPerChannel: maxPosts,
         concurrency,
-        batchSize: 1, // Retry individually so one broken channel won't impact others
+        batchSize: 1,
         memoryMbytes,
         maxRetries: 2,
         signal: abortController.signal,
@@ -764,7 +929,7 @@
             if (!report.active_channels.includes(ev.channel)) {
               report.active_channels.push(ev.channel);
             }
-            addLog(report, `Đang chạy lại kênh @${ev.channel}...`, "info");
+            addLog(report, `Đang chạy lại ${unit} ${fmtChannel(ev.channel, platform)}...`, "info");
           } else if (ev.type === "retry") {
             logRetryEvent(report, ev);
           } else if (ev.type === "channel_done") {
@@ -783,18 +948,25 @@
 
             report.posts = report.posts.filter((p) => p.channel.toLowerCase() !== chLower);
             report.posts.push(...ev.posts);
-            report.channel_summaries.sort(
-              (a, b) => b.total_views - a.total_views || b.posts_count - a.posts_count
+            const useIntPrimary = platform === "facebook_posts";
+            report.channel_summaries.sort((a, b) =>
+              useIntPrimary
+                ? getInteractions(b, true) - getInteractions(a, true) || b.posts_count - a.posts_count
+                : b.total_views - a.total_views || b.posts_count - a.posts_count
             );
-            report.posts.sort((a, b) => b.views - a.views || b.date.localeCompare(a.date));
+            report.posts.sort((a, b) =>
+              useIntPrimary
+                ? getInteractions(b, false) - getInteractions(a, false) || b.date.localeCompare(a.date)
+                : b.views - a.views || b.date.localeCompare(a.date)
+            );
             report.checked_at = window.TikTokApify.nowLocalTimestamp();
-            report.totals = window.TikTokApify.computeTotals(report.channel_summaries, report.posts);
+            report.totals = window.TikTokApify.computeTotals(report.channel_summaries, report.posts, platform);
 
             logChannelDone(report, ev.summary);
             persistReportSnapshot(report);
           } else if (ev.type === "channel_aborted") {
             report.active_channels = report.active_channels.filter((c) => c !== ev.channel);
-            addLog(report, `Đã hủy chạy lại kênh @${ev.channel}.`, "warn");
+            addLog(report, `Đã hủy chạy lại ${fmtChannel(ev.channel, platform)}.`, "warn");
           }
           renderProgress(report);
           renderResults(report);
@@ -811,7 +983,7 @@
         const t = report.totals;
         addLog(
           report,
-          `Hoàn tất chạy lại! Tổng hiện có ${t.succeeded_channels}/${t.total_channels} kênh OK, ${t.failed_channels} lỗi, ${fmt(t.total_views)} tổng views.`,
+          `Hoàn tất chạy lại! Tổng hiện có ${t.succeeded_channels}/${t.total_channels} ${unit} OK, ${t.failed_channels} lỗi.`,
           t.failed_channels > 0 ? "warn" : "success"
         );
       }
@@ -819,7 +991,7 @@
       report.status = "failed";
       report.error = err?.message || String(err);
       report.active_channels = [];
-      addLog(report, `Lỗi khi chạy lại kênh: ${report.error}`, "error");
+      addLog(report, `Lỗi khi chạy lại: ${report.error}`, "error");
     } finally {
       persistReportSnapshot(report);
       setRunningUI(false);
@@ -856,7 +1028,10 @@
 
   function init() {
     applyDatePreset("28");
-    updateSortOptions();
+
+    const savedPlatform = localStorage.getItem(STORAGE_PLATFORM_KEY);
+    applyPlatformUI(savedPlatform || "tiktok", { loadDraft: true, resetActor: true });
+    updateSortOptions(activePlatform);
 
     const savedToken = localStorage.getItem(STORAGE_TOKEN_KEY);
     if (savedToken) {
@@ -864,28 +1039,29 @@
     }
     updateTokenBadge();
 
-    const savedChannels = localStorage.getItem(STORAGE_CHANNELS_KEY);
-    if (savedChannels) {
-      $("channelsInput").value = savedChannels;
-      updateChannelCount();
-    }
-
-    // Restore last completed/interrupted report snapshot if present
     const savedReport = loadSavedReport();
     if (savedReport && savedReport.channel_summaries.length > 0) {
       sessionReports.push(savedReport);
       currentReport = savedReport;
+      updateSortOptions(savedReport.platform || "tiktok");
       refreshHistoryDropdown();
       renderProgress(currentReport);
       renderResults(currentReport);
     }
 
-    // Warn before closing/reloading tab while an audit is actively running
     window.addEventListener("beforeunload", (e) => {
       if (isRunning) {
         e.preventDefault();
         e.returnValue = "";
       }
+    });
+
+    $("platformSwitch").addEventListener("click", (e) => {
+      if (isRunning) return;
+      const btn = e.target.closest(".platform-pill");
+      if (!btn || !btn.dataset.platform) return;
+      if (btn.dataset.platform === activePlatform) return;
+      applyPlatformUI(btn.dataset.platform, { loadDraft: true, resetActor: true });
     });
 
     $("tokenInput").addEventListener("input", saveTokenIfAllowed);
@@ -922,8 +1098,8 @@
         const existing = $("channelsInput").value.trim();
         const incoming = String(reader.result || "").trim();
         const combined = existing ? `${existing}\n${incoming}` : incoming;
-        const handles = window.TikTokApify.parseChannels(combined);
-        $("channelsInput").value = handles.map((h) => `@${h}`).join("\n");
+        const handles = window.TikTokApify.parseChannels(combined, activePlatform);
+        $("channelsInput").value = handles.map((h) => fmtChannel(h, activePlatform)).join("\n");
         updateChannelCount();
         e.target.value = "";
       };
@@ -986,7 +1162,7 @@
         $("channelsTab").classList.toggle("hidden", activeTab !== "channels");
         $("postsTab").classList.toggle("hidden", activeTab !== "posts");
         $("postChannelFilter").classList.toggle("hidden", activeTab !== "posts");
-        updateSortOptions();
+        updateSortOptions(currentReport?.platform || activePlatform);
         renderActiveTable();
       });
     });
@@ -1014,6 +1190,7 @@
       if (Number.isNaN(idx) || !sessionReports[idx]) return;
       postsVisibleLimit = POSTS_PAGE_SIZE;
       currentReport = sessionReports[idx];
+      updateSortOptions(currentReport.platform || "tiktok");
       renderProgress(currentReport);
       renderResults(currentReport);
     });

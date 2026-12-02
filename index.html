@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>TikTok Channel Interaction Tracker</title>
+  <title>TikTok &amp; Facebook Interaction Tracker</title>
   <link rel="stylesheet" href="./styles.css" />
   <script defer src="https://cdn.jsdelivr.net/npm/exceljs@4.4.0/dist/exceljs.min.js"></script>
   <script defer src="./apify-client.js"></script>
@@ -15,10 +15,10 @@
     <!-- Header -->
     <header class="topbar">
       <div class="brand">
-        <div class="brand-icon">TT</div>
+        <div class="brand-icon">TF</div>
         <div>
-          <h1>TikTok Channel Interaction Tracker</h1>
-          <p class="subtitle">Chạy 100% trên trình duyệt (GitHub Pages) — Kiểm tra Views, Comments, Shares &amp; Saves nhiều kênh và xuất Excel (.xlsx)</p>
+          <h1>TikTok &amp; Facebook Interaction Tracker</h1>
+          <p class="subtitle">Chạy 100% trên trình duyệt (GitHub Pages) — Kiểm tra tương tác nhiều kênh TikTok &amp; Fanpage Facebook và xuất Excel (.xlsx)</p>
         </div>
       </div>
       <div class="topbar-right">
@@ -67,11 +67,21 @@
 
     <!-- Config Form Card -->
     <section class="card">
+      <div class="platform-bar" id="platformSwitch">
+        <span class="platform-bar-label">Nền tảng:</span>
+        <div class="platform-pills">
+          <button type="button" class="platform-pill active" data-platform="tiktok">🎵 TikTok</button>
+          <button type="button" class="platform-pill" data-platform="facebook_posts">📘 Facebook Posts</button>
+          <button type="button" class="platform-pill" data-platform="facebook_reels">🎬 Facebook Reels</button>
+        </div>
+        <span id="platformNote" class="hint-inline"></span>
+      </div>
+
       <div class="config-grid">
         <!-- Left: Channels -->
         <div class="field-group">
           <div class="label-row">
-            <label for="channelsInput">Danh sách kênh TikTok</label>
+            <label id="channelsInputLabel" for="channelsInput">Danh sách kênh TikTok</label>
             <span id="channelCountBadge" class="badge badge-info">0 kênh hợp lệ</span>
           </div>
           <textarea
@@ -205,7 +215,10 @@
     <section id="resultsSection" class="hidden">
       <div class="results-toolbar">
         <div>
-          <h2 class="section-title">Kết quả kiểm tra</h2>
+          <div class="results-title-row">
+            <h2 class="section-title">Kết quả kiểm tra</h2>
+            <span id="reportPlatformBadge" class="badge badge-info">TikTok</span>
+          </div>
           <p id="reportMetaText" class="subtitle"></p>
         </div>
         <div class="results-actions">
@@ -231,7 +244,7 @@
           <span id="kpiPostsSub" class="kpi-sub"></span>
         </div>
         <div class="kpi-card">
-          <span class="kpi-label">Tổng Views</span>
+          <span id="kpiViewsLabel" class="kpi-label">Tổng Views</span>
           <strong id="kpiViews" class="kpi-value">0</strong>
           <span id="kpiViewsSub" class="kpi-sub"></span>
         </div>
@@ -241,7 +254,7 @@
           <span id="kpiCommentsSub" class="kpi-sub"></span>
         </div>
         <div class="kpi-card accent">
-          <span class="kpi-label">Tổng Shares + Saves</span>
+          <span id="kpiShareSaveLabel" class="kpi-label">Tổng Shares + Saves</span>
           <strong id="kpiShareSave" class="kpi-value">0</strong>
           <span id="kpiShareSaveSub" class="kpi-sub"></span>
         </div>
@@ -269,7 +282,7 @@
             <thead>
               <tr>
                 <th>#</th>
-                <th>Kênh TikTok</th>
+                <th id="channelsColName">Kênh TikTok</th>
                 <th>Trạng thái</th>
                 <th class="num">Followers</th>
                 <th class="num">Số bài</th>
@@ -278,7 +291,7 @@
                 <th class="num">Comments</th>
                 <th class="num">Shares</th>
                 <th class="num">Saves</th>
-                <th class="num">Share+Save</th>
+                <th class="num">Tổng TT</th>
                 <th class="num">TB Views</th>
                 <th class="num">Eng Rate</th>
                 <th>Top Post</th>
@@ -294,7 +307,7 @@
             <thead>
               <tr>
                 <th>#</th>
-                <th>Kênh</th>
+                <th id="postsColName">Kênh</th>
                 <th>Ngày đăng</th>
                 <th>Nội dung / Caption</th>
                 <th class="num">Views</th>
@@ -302,7 +315,7 @@
                 <th class="num">Comments</th>
                 <th class="num">Shares</th>
                 <th class="num">Saves</th>
-                <th class="num">Share+Save</th>
+                <th class="num">Tổng TT</th>
                 <th class="num">Eng Rate</th>
                 <th>Link</th>
               </tr>
