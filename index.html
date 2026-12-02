@@ -22,6 +22,7 @@
         </div>
       </div>
       <div class="topbar-right">
+        <button id="usageBadge" type="button" class="badge badge-info badge-clickable hidden" title="Bấm để cập nhật số dư Apify">💰 $0.00 / $5.00</button>
         <span id="tokenBadge" class="badge badge-warn">Chưa nhập APIFY_TOKEN</span>
         <select id="historySelect" class="select-compact hidden" title="Lịch sử các lần kiểm tra trong phiên"></select>
       </div>
@@ -268,12 +269,17 @@
             <button type="button" class="tab" data-tab="posts">🎬 Chi tiết từng Post (<span id="tabPostsCount">0</span>)</button>
           </div>
           <div class="table-filters">
-            <select id="postChannelFilter" class="select-compact hidden">
+            <select id="postChannelFilter" class="select-compact">
               <option value="">Tất cả kênh</option>
             </select>
             <input id="searchInput" type="search" class="input-compact" placeholder="Tìm kênh hoặc nội dung..." />
             <select id="sortSelect" class="select-compact"></select>
           </div>
+        </div>
+
+        <div id="filterSummaryBar" class="filter-summary-bar hidden">
+          <span id="filterSummaryText" class="filter-summary-text"></span>
+          <button id="clearFilterBtn" type="button" class="btn btn-ghost btn-sm">✕ Bỏ lọc</button>
         </div>
 
         <!-- Channels Table -->
@@ -298,6 +304,7 @@
               </tr>
             </thead>
             <tbody id="channelsTbody"></tbody>
+            <tfoot id="channelsTfoot"></tfoot>
           </table>
         </div>
 
@@ -321,6 +328,7 @@
               </tr>
             </thead>
             <tbody id="postsTbody"></tbody>
+            <tfoot id="postsTfoot"></tfoot>
           </table>
           <div id="postsLoadMoreRow" class="load-more-row hidden">
             <button id="postsLoadMoreBtn" type="button" class="btn btn-ghost btn-sm">Hiển thị thêm bài đăng</button>

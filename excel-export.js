@@ -197,6 +197,12 @@
           : (ch.total_likes || 0) + (ch.total_comments || 0) + (ch.total_shares || 0) + (ch.total_saves || 0);
       const topMetric = isFbPosts ? ch.top_post_interactions || 0 : ch.top_post_views || 0;
 
+      const noteText =
+        ch.error ||
+        (ch.hit_post_limit
+          ? `Chạm giới hạn ${ch.max_posts_limit || ch.posts_count} bài — có thể chưa lấy hết bài cũ hơn`
+          : "");
+
       const vals = [
         idx,
         safeText(fmtChannel(ch.channel)),
@@ -213,7 +219,7 @@
         ch.eng_rate !== null && ch.eng_rate !== undefined ? ch.eng_rate : "",
         topMetric,
         topUrl ? { text: isFb ? "Mở bài viết" : "Mở video", hyperlink: topUrl } : "",
-        safeText(ch.error || ""),
+        safeText(noteText),
       ];
 
       const isEven = idx % 2 === 0;

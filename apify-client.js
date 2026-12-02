@@ -489,6 +489,41 @@
     return res.data || res;
   }
 
+  async function fetchApifyLimits(token) {
+    const res = await apifyFetch("/users/me/limits", token);
+    const d = res.data || res || {};
+    const limits = d.limits || {};
+    const current = d.current || {};
+    const cycle = d.monthlyUsageCycle || {};
+
+    const usedRaw = current.monthlyUsageUsd;
+    const maxRaw = limits.maxMonthlyUsageUsd;
+    const memRaw = limits.maxActorMemoryGbytes;
+
+    const usedUsd =
+      usedRaw !== null && usedRaw !== undefined && usedRaw !== "" && Number.isFinite(Number(usedRaw))
+        ? Number(usedRaw)
+        : null;
+    const maxUsd =
+      maxRaw !== null && maxRaw !== undefined && maxRaw !== "" && Number.isFinite(Number(maxRaw))
+        ? Number(maxRaw)
+        : null;
+    const maxMemoryGb =
+      memRaw !== null && memRaw !== undefined && memRaw !== "" && Number.isFinite(Number(memRaw))
+        ? Number(memRaw)
+        : null;
+    const resetIso = parseDateValueToLocal(cycle.endAt || "");
+
+    return {
+      usedUsd,
+      maxUsd,
+      remainingUsd: usedUsd !== null && maxUsd !== null ? Math.max(0, maxUsd - usedUsd) : null,
+      resetDateIso: resetIso,
+      resetDateDmy: resetIso ? formatDmy(resetIso) : "",
+      maxMemoryGb,
+    };
+  }
+
   async function abortRunBestEffort(runId, token) {
     if (!runId) return;
     try {
@@ -554,6 +589,8 @@
       top_post_interactions: 0,
       top_post_title: "",
       top_post_url: "",
+      hit_post_limit: false,
+      max_posts_limit: 0,
       checked_at: checkedAt,
     };
   }
@@ -616,11 +653,21 @@
     return { views, hasViews: true, likes, comments, shares, saves, rawTitle, url, duration, sound };
   }
 
-  function buildChannelResult(channel, rawItems, startDate, endDate, checkedAt, platform = "tiktok") {
+  function buildChannelResult(
+    channel,
+    rawItems,
+    startDate,
+    endDate,
+    checkedAt,
+    platform = "tiktok",
+    maxPosts = 0
+  ) {
     const followers = extractFollowers(rawItems, platform);
     const posts = [];
     const seen = new Set();
     const itemErrors = [];
+    let validItemCount = 0;
+    let oldestItemDate = "";
 
     for (const item of rawItems) {
       const errText = getField(item, "error", "") || getField(item, "errorDescription", "");
@@ -631,6 +678,13 @@
       if (errText && !hasUrl && !pDate) {
         itemErrors.push(String(errText));
         continue;
+      }
+
+      if (pDate) {
+        validItemCount += 1;
+        if (!oldestItemDate || pDate < oldestItemDate) {
+          oldestItemDate = pDate;
+        }
       }
 
       if (!pDate || pDate < startDate || pDate > endDate) continue;
@@ -714,6 +768,9 @@
 
     const topPost = posts[0] || null;
     const status = posts.length > 0 ? "OK" : "No posts";
+    const hitPostLimit = Boolean(
+      maxPosts > 0 && validItemCount >= maxPosts && oldestItemDate && oldestItemDate >= startDate
+    );
 
     return {
       summary: {
@@ -738,6 +795,8 @@
         top_post_interactions: topPost ? topPost.total_interactions : 0,
         top_post_title: topPost ? topPost.title.slice(0, 80) : "",
         top_post_url: topPost ? topPost.url : "",
+        hit_post_limit: hitPostLimit,
+        max_posts_limit: maxPosts || 0,
         checked_at: checkedAt,
       },
       posts,
@@ -967,7 +1026,7 @@
     }
 
     return batchChannels.map((ch) =>
-      buildChannelResult(ch, grouped.get(ch) || [], startDate, endDate, checkedAt, platform)
+      buildChannelResult(ch, grouped.get(ch) || [], startDate, endDate, checkedAt, platform, maxPosts)
     );
   }
 
@@ -1150,6 +1209,7 @@
     isRetryableError,
     buildChannelResult,
     verifyApifyToken,
+    fetchApifyLimits,
     computeTotals,
     runChannelAudit,
   };
