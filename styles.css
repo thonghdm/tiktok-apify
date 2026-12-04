@@ -4,9 +4,9 @@
   --surface-2: #1e293b;
   --border: #273549;
   --text: #f1f5f9;
-  --muted: #94a3b8;
-  --primary: #3b82f6;
-  --primary-hover: #2563eb;
+  --muted: #a8b7cb;
+  --primary: #2563eb;
+  --primary-hover: #1d4ed8;
   --success: #10b981;
   --success-hover: #059669;
   --danger: #ef4444;
@@ -22,10 +22,17 @@
 body {
   margin: 0;
   font-family: "Segoe UI", system-ui, -apple-system, Roboto, sans-serif;
+  font-size: 15px;
   background: radial-gradient(circle at top right, #172554 0%, var(--bg) 42%);
   color: var(--text);
   min-height: 100vh;
-  line-height: 1.45;
+  line-height: 1.6;
+}
+
+button, input, select, textarea { font-family: inherit; }
+button:focus-visible, a:focus-visible, summary:focus-visible {
+  outline: 2px solid #93c5fd;
+  outline-offset: 3px;
 }
 
 .app-shell {
@@ -66,13 +73,14 @@ body {
 
 h1 {
   margin: 0;
-  font-size: 20px;
+  font-size: clamp(20px, 2.2vw, 26px);
   font-weight: 700;
+  line-height: 1.3;
 }
 
 .subtitle {
-  margin: 2px 0 0;
-  font-size: 13px;
+  margin: 6px 0 0;
+  font-size: 14px;
   color: var(--muted);
 }
 
@@ -126,7 +134,7 @@ h1 {
   display: inline-flex;
   align-items: center;
   gap: 7px;
-  font-size: 12.5px;
+  font-size: 13px;
   color: #cbd5e1;
   font-weight: 500;
   cursor: pointer;
@@ -138,7 +146,7 @@ h1 {
 }
 
 .hint-inline {
-  font-size: 12px;
+  font-size: 13px;
   color: var(--muted);
 }
 
@@ -159,9 +167,10 @@ h1 {
 
 .key-import-dialog::backdrop { background: rgba(2, 6, 23, 0.75); }
 .key-import-header { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
-.key-import-header h2 { margin: 0; font-size: 20px; }
-.key-import-dialog p { font-size: 14px; color: var(--muted); }
-.key-import-steps { padding-left: 22px; font-size: 14px; }
+.key-import-header h2 { margin: 0; font-size: 22px; line-height: 1.35; }
+.key-import-dialog p { font-size: 15px; color: var(--muted); }
+.key-import-steps { padding-left: 22px; font-size: 15px; }
+.key-import-steps strong { color: #f8fafc; font-weight: 700; }
 .key-import-steps > li { margin: 14px 0; padding-left: 4px; }
 .key-import-steps ul { padding-left: 20px; margin-top: 8px; }
 .key-import-steps ul li { margin: 6px 0; }
@@ -184,7 +193,7 @@ h1 {
 }
 
 .key-pool-heading { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
-.key-pool-caption { font-size: 12px; color: var(--muted); }
+.key-pool-caption { font-size: 13px; color: var(--muted); }
 
 .key-pool-header {
   display: flex;
@@ -195,9 +204,9 @@ h1 {
 }
 
 .key-pool-summary {
-  font-size: 12.5px;
-  font-weight: 600;
-  color: #cbd5e1;
+  font-size: 14px;
+  font-weight: 700;
+  color: #f1f5f9;
 }
 
 .key-pool-actions {
@@ -209,7 +218,7 @@ h1 {
 .key-pool-list { max-height: 160px; overflow-y: auto; overscroll-behavior-y: contain; scrollbar-width: thin; scrollbar-color: #334155 #0d1525; padding: 2px; }
 .key-pool-list:focus-visible { outline: 2px solid var(--primary); outline-offset: -2px; }
 .key-pool-rows { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 8px; list-style: none; margin: 0; padding: 0; }
-.key-label { font-weight: 500; max-width: 160px; }
+.key-label { font-weight: 600; max-width: 160px; }
 .key-label, .key-status, .key-masked { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
 .key-chip {
@@ -222,7 +231,7 @@ h1 {
   border: 1px solid var(--border);
   border-radius: 8px;
   padding: 6px 9px;
-  font-size: 12px;
+  font-size: 13px;
   color: #e2e8f0;
 }
 .key-chip:hover { background: rgba(30, 41, 59, 0.6); }
@@ -260,12 +269,12 @@ h1 {
   flex-shrink: 0;
   font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
   color: var(--muted);
-  font-size: 11.5px;
+  font-size: 12px;
 }
 
 .key-status {
   max-width: 200px;
-  font-size: 11.5px;
+  font-size: 13px;
   color: var(--muted);
 }
 
@@ -312,9 +321,9 @@ h1 {
 }
 
 .platform-bar-label {
-  font-size: 13px;
-  font-weight: 600;
-  color: #e2e8f0;
+  font-size: 14px;
+  font-weight: 700;
+  color: #f1f5f9;
 }
 
 .platform-pills {
@@ -373,7 +382,7 @@ h1 {
 }
 
 label {
-  font-size: 13px;
+  font-size: 14px;
   font-weight: 600;
   color: #e2e8f0;
 }
@@ -381,10 +390,13 @@ label {
 .sub-label {
   display: block;
   margin-bottom: 5px;
-  font-size: 12px;
-  color: var(--muted);
-  font-weight: 500;
+  font-size: 13px;
+  color: #cbd5e1;
+  font-weight: 600;
 }
+
+.field-group > label,
+.label-row > label { font-size: 15px; font-weight: 700; color: #f8fafc; }
 
 .label-row {
   display: flex;
@@ -405,7 +417,7 @@ select {
   border: 1px solid var(--border);
   border-radius: 8px;
   padding: 9px 12px;
-  font-size: 13.5px;
+  font-size: 14px;
   font-family: inherit;
   outline: none;
   transition: border-color 0.15s;
@@ -420,9 +432,11 @@ select:focus {
 textarea {
   resize: vertical;
   font-family: Consolas, "Courier New", monospace;
-  font-size: 13px;
-  line-height: 1.5;
+  font-size: 14px;
+  line-height: 1.65;
 }
+
+input::placeholder, textarea::placeholder { color: #8fa1ba; opacity: 1; }
 
 .helper-row {
   display: flex;
@@ -432,7 +446,7 @@ textarea {
 }
 
 .hint {
-  font-size: 12px;
+  font-size: 13px;
   color: var(--muted);
   margin-left: auto;
 }
@@ -523,7 +537,7 @@ textarea {
   border: 1px solid var(--border);
   border-radius: 999px;
   padding: 5px 12px;
-  font-size: 12px;
+  font-size: 13px;
   cursor: pointer;
   transition: all 0.15s;
 }
@@ -541,7 +555,7 @@ textarea {
 }
 
 .token-details {
-  font-size: 12.5px;
+  font-size: 13px;
   color: var(--muted);
 }
 
@@ -564,7 +578,7 @@ textarea {
   border: none;
   border-radius: 8px;
   padding: 10px 18px;
-  font-size: 13.5px;
+  font-size: 14px;
   font-weight: 600;
   cursor: pointer;
   transition: background 0.15s, opacity 0.15s;
@@ -580,7 +594,7 @@ textarea {
 
 .btn-sm {
   padding: 7px 11px;
-  font-size: 12px;
+  font-size: 13px;
 }
 
 .btn-primary {
@@ -789,7 +803,9 @@ textarea {
 
 .section-title {
   margin: 0;
-  font-size: 18px;
+  font-size: 20px;
+  font-weight: 700;
+  line-height: 1.4;
 }
 
 .kpi-grid {
@@ -821,8 +837,9 @@ textarea {
 }
 
 .kpi-label {
-  font-size: 12px;
-  color: var(--muted);
+  font-size: 13px;
+  font-weight: 600;
+  color: #cbd5e1;
 }
 
 .kpi-value {
@@ -864,7 +881,7 @@ textarea {
   border: 1px solid transparent;
   border-radius: 8px;
   padding: 7px 13px;
-  font-size: 13px;
+  font-size: 14px;
   font-weight: 600;
   cursor: pointer;
 }
@@ -887,7 +904,7 @@ textarea {
   width: auto;
   min-width: 170px;
   padding: 7px 10px;
-  font-size: 12.5px;
+  font-size: 13px;
 }
 
 .table-wrap {
@@ -898,15 +915,15 @@ textarea {
 table {
   width: 100%;
   border-collapse: collapse;
-  font-size: 13px;
+  font-size: 14px;
 }
 
 thead th {
   position: sticky;
   top: 0;
   background: #0f172a;
-  color: #cbd5e1;
-  font-weight: 600;
+  color: #e2e8f0;
+  font-weight: 700;
   text-align: left;
   padding: 11px 12px;
   border-bottom: 1px solid var(--border);
