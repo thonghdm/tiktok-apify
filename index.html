@@ -1,341 +1,522 @@
-<!DOCTYPE html>
+<!doctype html>
 <html lang="vi">
-<head>
-  <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>TikTok &amp; Facebook Interaction Tracker</title>
-  <link rel="stylesheet" href="./styles.css" />
-  <script defer src="https://cdn.jsdelivr.net/npm/exceljs@4.4.0/dist/exceljs.min.js"></script>
-  <script defer src="./apify-client.js"></script>
-  <script defer src="./excel-export.js"></script>
-  <script defer src="./app.js"></script>
-</head>
-<body>
-  <div class="app-shell">
-    <!-- Header -->
-    <header class="topbar">
-      <div class="brand">
-        <div class="brand-icon">TF</div>
-        <div>
-          <h1>TikTok &amp; Facebook Interaction Tracker</h1>
-          <p class="subtitle">Chạy 100% trên trình duyệt (GitHub Pages) — Kiểm tra tương tác nhiều kênh TikTok &amp; Fanpage Facebook và xuất Excel (.xlsx)</p>
-        </div>
-      </div>
-      <div class="topbar-right">
-        <button id="usageBadge" type="button" class="badge badge-info badge-clickable hidden" title="Bấm để cập nhật số dư Apify">💰 $0.00 / $5.00</button>
-        <span id="tokenBadge" class="badge badge-warn">Chưa nhập APIFY_TOKEN</span>
-        <select id="historySelect" class="select-compact hidden" title="Lịch sử các lần kiểm tra trong phiên"></select>
-      </div>
-    </header>
-
-    <!-- Token Bar -->
-    <section class="card token-card">
-      <div class="token-row">
-        <div class="token-input-wrap">
-          <label for="tokenInput" class="sub-label">
-            Apify API Token (lấy tại
-            <a class="link-btn" href="https://console.apify.com/settings/integrations" target="_blank" rel="noopener noreferrer">Apify Console → Settings → Integrations ↗</a>)
-          </label>
-          <div class="input-with-actions">
-            <input
-              id="tokenInput"
-              type="password"
-              placeholder="apify_api_xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
-              autocomplete="off"
-              spellcheck="false"
-            />
-            <button id="toggleTokenBtn" type="button" class="btn btn-ghost btn-sm" title="Hiện / Ẩn token">👁</button>
-            <button id="verifyTokenBtn" type="button" class="btn btn-ghost btn-sm">Kiểm tra token</button>
-            <a
-              class="btn btn-ghost btn-sm"
-              href="https://console.apify.com/settings/integrations"
-              target="_blank"
-              rel="noopener noreferrer"
-              title="Mở trang Apify Console để lấy API Token"
-            >🔑 Lấy key ↗</a>
-            <button id="clearTokenBtn" type="button" class="btn btn-ghost btn-sm">Xóa</button>
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>TikTok &amp; Facebook Interaction Tracker</title>
+    <link rel="stylesheet" href="./styles.css" />
+    <script
+      defer
+      src="https://cdn.jsdelivr.net/npm/exceljs@4.4.0/dist/exceljs.min.js"
+    ></script>
+    <script defer src="./apify-client.js"></script>
+    <script defer src="./excel-export.js"></script>
+    <script defer src="./app.js"></script>
+  </head>
+  <body>
+    <div class="app-shell">
+      <!-- Header -->
+      <header class="topbar">
+        <div class="brand">
+          <div class="brand-icon">TF</div>
+          <div>
+            <h1>TikTok &amp; Facebook Interaction Tracker</h1>
+            <p class="subtitle">Chạy 100% trên trình duyệt</p>
           </div>
         </div>
-        <div class="token-meta">
-          <label class="checkbox-label">
-            <input id="rememberTokenChk" type="checkbox" checked />
-            <span>Lưu token trên trình duyệt này (localStorage)</span>
-          </label>
-          <span id="tokenVerifyMsg" class="hint-inline">Token chỉ lưu cục bộ trên máy bạn và gọi trực tiếp tới api.apify.com (không qua server trung gian).</span>
+        <div class="topbar-right">
+          <button
+            id="usageBadge"
+            type="button"
+            class="badge badge-info badge-clickable hidden"
+            title="Bấm để cập nhật số dư Apify"
+          >
+            💰 $0.00 / $5.00
+          </button>
+          <span id="tokenBadge" class="badge badge-warn">Chưa nhập TOKEN</span>
+          <select
+            id="historySelect"
+            class="select-compact hidden"
+            title="Lịch sử các lần kiểm tra trong phiên"
+          ></select>
         </div>
-      </div>
-    </section>
+      </header>
 
-    <!-- Config Form Card -->
-    <section class="card">
-      <div class="platform-bar" id="platformSwitch">
-        <span class="platform-bar-label">Nền tảng:</span>
-        <div class="platform-pills">
-          <button type="button" class="platform-pill active" data-platform="tiktok">🎵 TikTok</button>
-          <button type="button" class="platform-pill" data-platform="facebook_posts">📘 Facebook Posts</button>
-          <button type="button" class="platform-pill" data-platform="facebook_reels">🎬 Facebook Reels</button>
-        </div>
-        <span id="platformNote" class="hint-inline"></span>
-      </div>
-
-      <div class="config-grid">
-        <!-- Left: Channels -->
-        <div class="field-group">
-          <div class="label-row">
-            <label id="channelsInputLabel" for="channelsInput">Danh sách kênh TikTok</label>
-            <span id="channelCountBadge" class="badge badge-info">0 kênh hợp lệ</span>
-          </div>
-          <textarea
-            id="channelsInput"
-            rows="8"
-            placeholder="Nhập mỗi dòng 1 kênh (hỗ trợ @username, username, hoặc link TikTok)&#10;Ví dụ:&#10;@kenh_tiktok_1&#10;kenh_tiktok_2&#10;https://www.tiktok.com/@kenh_tiktok_3"
-          ></textarea>
-          <div class="helper-row">
-            <label class="btn btn-ghost btn-sm file-btn">
-              📂 Nhập từ file (.txt / .csv)
-              <input id="channelFileInput" type="file" accept=".txt,.csv" hidden />
+      <!-- Token Bar -->
+      <section class="card token-card">
+        <div class="token-row">
+          <div class="token-input-wrap">
+            <label for="tokenInput" class="sub-label">
+              Token (lấy tại
+              <a
+                class="link-btn"
+                href="https://console.apify.com/settings/integrations"
+                target="_blank"
+                rel="noopener noreferrer"
+              >
+                Console → Settings → Integrations ↗</a
+              >)
             </label>
-            <button id="clearChannelsBtn" type="button" class="btn btn-ghost btn-sm">Xóa danh sách</button>
-            <span class="hint">Tự động lọc trùng &amp; lưu nháp</span>
+            <div class="input-with-actions">
+              <input
+                id="tokenInput"
+                type="password"
+                placeholder="apify_api_xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
+                autocomplete="off"
+                spellcheck="false"
+              />
+              <button
+                id="toggleTokenBtn"
+                type="button"
+                class="btn btn-ghost btn-sm"
+                title="Hiện / Ẩn token"
+              >
+                👁
+              </button>
+              <button
+                id="verifyTokenBtn"
+                type="button"
+                class="btn btn-ghost btn-sm"
+              >
+                Kiểm tra token
+              </button>
+              <a
+                class="btn btn-ghost btn-sm"
+                href="https://console.apify.com/settings/integrations"
+                target="_blank"
+                rel="noopener noreferrer"
+                title="Mở trang Apify Console để lấy API Token"
+                >🔑 Lấy key ↗</a
+              >
+              <button
+                id="clearTokenBtn"
+                type="button"
+                class="btn btn-ghost btn-sm"
+              >
+                Xóa
+              </button>
+            </div>
+          </div>
+          <div class="token-meta">
+            <label class="checkbox-label">
+              <input id="rememberTokenChk" type="checkbox" checked />
+              <span>Lưu token trên trình duyệt này (localStorage)</span>
+            </label>
+            <span id="tokenVerifyMsg" class="hint-inline"
+              >Token chỉ lưu cục bộ trên máy bạn</span
+            >
           </div>
         </div>
+      </section>
 
-        <!-- Right: Timeframe & Options -->
-        <div class="field-group">
-          <label>Khoảng thời gian đăng bài cần kiểm tra</label>
-          <div class="preset-row" id="datePresets">
-            <button type="button" class="chip" data-days="7">7 ngày</button>
-            <button type="button" class="chip" data-days="14">2 tuần</button>
-            <button type="button" class="chip active" data-days="28">4 tuần</button>
-            <button type="button" class="chip" data-days="30">30 ngày</button>
-            <button type="button" class="chip" data-days="this_month">Tháng này</button>
-          </div>
-
-          <div class="two-col">
-            <div>
-              <label for="startDate" class="sub-label">Từ ngày (dd/mm/yyyy)</label>
-              <div class="date-field">
-                <input
-                  id="startDate"
-                  type="text"
-                  placeholder="dd/mm/yyyy"
-                  inputmode="numeric"
-                  maxlength="10"
-                  autocomplete="off"
-                />
-                <input id="startDatePicker" type="date" class="date-picker-native" tabindex="-1" aria-hidden="true" />
-                <button type="button" class="date-picker-btn" data-picker="startDatePicker" title="Chọn ngày từ lịch">📅</button>
-              </div>
-            </div>
-            <div>
-              <label for="endDate" class="sub-label">Đến ngày (dd/mm/yyyy)</label>
-              <div class="date-field">
-                <input
-                  id="endDate"
-                  type="text"
-                  placeholder="dd/mm/yyyy"
-                  inputmode="numeric"
-                  maxlength="10"
-                  autocomplete="off"
-                />
-                <input id="endDatePicker" type="date" class="date-picker-native" tabindex="-1" aria-hidden="true" />
-                <button type="button" class="date-picker-btn" data-picker="endDatePicker" title="Chọn ngày từ lịch">📅</button>
-              </div>
-            </div>
-          </div>
-
-          <div class="three-col">
-            <div>
-              <label for="maxPosts" class="sub-label">Số bài tối đa / kênh</label>
-              <input id="maxPosts" type="number" min="1" max="200" value="50" />
-            </div>
-            <div>
-              <label for="batchSize" class="sub-label" title="Gộp nhiều kênh vào 1 Apify Run giúp tiết kiệm chi phí khởi động & RAM. Chọn 1 để chạy tách từng kênh.">Gom kênh / Run (1–10)</label>
-              <input id="batchSize" type="number" min="1" max="10" value="5" />
-            </div>
-            <div>
-              <label for="concurrency" class="sub-label" title="Gói Apify Free (8 GB RAM) nên để 2 luồng; gói trả phí có thể để 3–5.">Luồng song song (1–5)</label>
-              <input id="concurrency" type="number" min="1" max="5" value="2" />
-            </div>
-          </div>
-
-          <details class="token-details">
-            <summary>Tùy chọn nâng cao (Actor Apify &amp; Giới hạn RAM)</summary>
-            <div class="two-col advanced-grid">
-              <div>
-                <label for="actorIdInput" class="sub-label">Actor ID</label>
-                <input id="actorIdInput" type="text" value="clockworks/tiktok-scraper" />
-              </div>
-              <div>
-                <label for="memorySelect" class="sub-label">Giới hạn RAM / Run</label>
-                <select id="memorySelect">
-                  <option value="0" selected>Mặc định Actor</option>
-                  <option value="1024">1024 MB (1 GB)</option>
-                  <option value="2048">2048 MB (2 GB)</option>
-                  <option value="4096">4096 MB (4 GB)</option>
-                </select>
-              </div>
-            </div>
-          </details>
-
-          <div class="action-row">
-            <button id="startBtn" type="button" class="btn btn-primary">
-              🚀 Bắt đầu kiểm tra
+      <!-- Config Form Card -->
+      <section class="card">
+        <div class="platform-bar" id="platformSwitch">
+          <span class="platform-bar-label">Nền tảng:</span>
+          <div class="platform-pills">
+            <button
+              type="button"
+              class="platform-pill active"
+              data-platform="tiktok"
+            >
+              🎵 TikTok
             </button>
-            <button id="cancelBtn" type="button" class="btn btn-danger hidden">
-              ⏹ Dừng kiểm tra
+            <button
+              type="button"
+              class="platform-pill"
+              data-platform="facebook_posts"
+            >
+              📘 Facebook Posts
+            </button>
+            <button
+              type="button"
+              class="platform-pill"
+              data-platform="facebook_reels"
+            >
+              🎬 Facebook Reels
             </button>
           </div>
-          <div id="formError" class="alert-error hidden"></div>
+          <span id="platformNote" class="hint-inline"></span>
         </div>
-      </div>
-    </section>
 
-    <!-- Live Progress Card -->
-    <section id="progressCard" class="card hidden">
-      <div class="progress-header">
-        <div>
-          <strong id="progressTitle">Đang kiểm tra...</strong>
-          <span id="progressMeta" class="muted"></span>
-        </div>
-        <div class="progress-right">
-          <span id="progressPercent" class="percent-text">0%</span>
-        </div>
-      </div>
-      <div class="progress-track">
-        <div id="progressBar" class="progress-fill" style="width: 0%"></div>
-      </div>
-      <div id="activeChannelsRow" class="active-channels"></div>
-      <details open class="log-details">
-        <summary>Nhật ký chạy realtime</summary>
-        <div id="logBox" class="log-box"></div>
-      </details>
-    </section>
-
-    <!-- Results Section -->
-    <section id="resultsSection" class="hidden">
-      <div class="results-toolbar">
-        <div>
-          <div class="results-title-row">
-            <h2 class="section-title">Kết quả kiểm tra</h2>
-            <span id="reportPlatformBadge" class="badge badge-info">TikTok</span>
+        <div class="config-grid">
+          <!-- Left: Channels -->
+          <div class="field-group">
+            <div class="label-row">
+              <label id="channelsInputLabel" for="channelsInput"
+                >Danh sách kênh TikTok</label
+              >
+              <span id="channelCountBadge" class="badge badge-info"
+                >0 kênh hợp lệ</span
+              >
+            </div>
+            <textarea
+              id="channelsInput"
+              rows="8"
+              placeholder="Nhập mỗi dòng 1 kênh (hỗ trợ @username, username, hoặc link TikTok)&#10;Ví dụ:&#10;@kenh_tiktok_1&#10;kenh_tiktok_2&#10;https://www.tiktok.com/@kenh_tiktok_3"
+            ></textarea>
+            <div class="helper-row">
+              <label class="btn btn-ghost btn-sm file-btn">
+                📂 Nhập từ file (.txt / .csv)
+                <input
+                  id="channelFileInput"
+                  type="file"
+                  accept=".txt,.csv"
+                  hidden
+                />
+              </label>
+              <button
+                id="clearChannelsBtn"
+                type="button"
+                class="btn btn-ghost btn-sm"
+              >
+                Xóa danh sách
+              </button>
+              <span class="hint">Tự động lọc trùng &amp; lưu nháp</span>
+            </div>
           </div>
-          <p id="reportMetaText" class="subtitle"></p>
-        </div>
-        <div class="results-actions">
-          <button id="retryFailedBtn" type="button" class="btn btn-warn hidden">
-            🔄 Chạy lại kênh lỗi (0)
-          </button>
-          <button id="exportExcelBtn" type="button" class="btn btn-success">
-            📥 Tải báo cáo Excel (.xlsx)
-          </button>
-        </div>
-      </div>
 
-      <!-- KPI Cards -->
-      <div class="kpi-grid">
-        <div class="kpi-card">
-          <span class="kpi-label">Kênh đã kiểm tra</span>
-          <strong id="kpiChannels" class="kpi-value">0</strong>
-          <span id="kpiChannelsSub" class="kpi-sub"></span>
-        </div>
-        <div class="kpi-card">
-          <span class="kpi-label">Tổng bài đăng</span>
-          <strong id="kpiPosts" class="kpi-value">0</strong>
-          <span id="kpiPostsSub" class="kpi-sub"></span>
-        </div>
-        <div class="kpi-card">
-          <span id="kpiViewsLabel" class="kpi-label">Tổng Views</span>
-          <strong id="kpiViews" class="kpi-value">0</strong>
-          <span id="kpiViewsSub" class="kpi-sub"></span>
-        </div>
-        <div class="kpi-card">
-          <span class="kpi-label">Tổng Comments</span>
-          <strong id="kpiComments" class="kpi-value">0</strong>
-          <span id="kpiCommentsSub" class="kpi-sub"></span>
-        </div>
-        <div class="kpi-card accent">
-          <span id="kpiShareSaveLabel" class="kpi-label">Tổng Shares + Saves</span>
-          <strong id="kpiShareSave" class="kpi-value">0</strong>
-          <span id="kpiShareSaveSub" class="kpi-sub"></span>
-        </div>
-      </div>
+          <!-- Right: Timeframe & Options -->
+          <div class="field-group">
+            <label>Khoảng thời gian đăng bài cần kiểm tra</label>
+            <div class="preset-row" id="datePresets">
+              <button type="button" class="chip" data-days="7">7 ngày</button>
+              <button type="button" class="chip" data-days="14">2 tuần</button>
+              <button type="button" class="chip active" data-days="28">
+                4 tuần
+              </button>
+              <button type="button" class="chip" data-days="30">30 ngày</button>
+              <button type="button" class="chip" data-days="this_month">
+                Tháng này
+              </button>
+            </div>
 
-      <!-- Tabs + Tables -->
-      <div class="card table-card">
-        <div class="tabs-bar">
-          <div class="tabs">
-            <button type="button" class="tab active" data-tab="channels">📊 Tổng hợp theo kênh (<span id="tabChannelsCount">0</span>)</button>
-            <button type="button" class="tab" data-tab="posts">🎬 Chi tiết từng Post (<span id="tabPostsCount">0</span>)</button>
+            <div class="two-col">
+              <div>
+                <label for="startDate" class="sub-label"
+                  >Từ ngày (dd/mm/yyyy)</label
+                >
+                <div class="date-field">
+                  <input
+                    id="startDate"
+                    type="text"
+                    placeholder="dd/mm/yyyy"
+                    inputmode="numeric"
+                    maxlength="10"
+                    autocomplete="off"
+                  />
+                  <input
+                    id="startDatePicker"
+                    type="date"
+                    class="date-picker-native"
+                    tabindex="-1"
+                    aria-hidden="true"
+                  />
+                  <button
+                    type="button"
+                    class="date-picker-btn"
+                    data-picker="startDatePicker"
+                    title="Chọn ngày từ lịch"
+                  >
+                    📅
+                  </button>
+                </div>
+              </div>
+              <div>
+                <label for="endDate" class="sub-label"
+                  >Đến ngày (dd/mm/yyyy)</label
+                >
+                <div class="date-field">
+                  <input
+                    id="endDate"
+                    type="text"
+                    placeholder="dd/mm/yyyy"
+                    inputmode="numeric"
+                    maxlength="10"
+                    autocomplete="off"
+                  />
+                  <input
+                    id="endDatePicker"
+                    type="date"
+                    class="date-picker-native"
+                    tabindex="-1"
+                    aria-hidden="true"
+                  />
+                  <button
+                    type="button"
+                    class="date-picker-btn"
+                    data-picker="endDatePicker"
+                    title="Chọn ngày từ lịch"
+                  >
+                    📅
+                  </button>
+                </div>
+              </div>
+            </div>
+
+            <div class="three-col">
+              <div>
+                <label for="maxPosts" class="sub-label"
+                  >Số bài tối đa / kênh</label
+                >
+                <input
+                  id="maxPosts"
+                  type="number"
+                  min="1"
+                  max="200"
+                  value="50"
+                />
+              </div>
+              <div>
+                <label
+                  for="batchSize"
+                  class="sub-label"
+                  title="Gộp nhiều kênh vào 1 Apify Run giúp tiết kiệm chi phí khởi động & RAM. Chọn 1 để chạy tách từng kênh."
+                  >Gom kênh / Run (1–10)</label
+                >
+                <input
+                  id="batchSize"
+                  type="number"
+                  min="1"
+                  max="10"
+                  value="5"
+                />
+              </div>
+              <div>
+                <label
+                  for="concurrency"
+                  class="sub-label"
+                  title="Gói Apify Free (8 GB RAM) nên để 2 luồng; gói trả phí có thể để 3–5."
+                  >Luồng song song (1–5)</label
+                >
+                <input
+                  id="concurrency"
+                  type="number"
+                  min="1"
+                  max="5"
+                  value="2"
+                />
+              </div>
+            </div>
+
+            <details class="token-details">
+              <summary>
+                Tùy chọn nâng cao (Actor Apify &amp; Giới hạn RAM)
+              </summary>
+              <div class="two-col advanced-grid">
+                <div>
+                  <label for="actorIdInput" class="sub-label">Actor ID</label>
+                  <input
+                    id="actorIdInput"
+                    type="text"
+                    value="clockworks/tiktok-scraper"
+                  />
+                </div>
+                <div>
+                  <label for="memorySelect" class="sub-label"
+                    >Giới hạn RAM / Run</label
+                  >
+                  <select id="memorySelect">
+                    <option value="0" selected>Mặc định Actor</option>
+                    <option value="1024">1024 MB (1 GB)</option>
+                    <option value="2048">2048 MB (2 GB)</option>
+                    <option value="4096">4096 MB (4 GB)</option>
+                  </select>
+                </div>
+              </div>
+            </details>
+
+            <div class="action-row">
+              <button id="startBtn" type="button" class="btn btn-primary">
+                🚀 Bắt đầu kiểm tra
+              </button>
+              <button
+                id="cancelBtn"
+                type="button"
+                class="btn btn-danger hidden"
+              >
+                ⏹ Dừng kiểm tra
+              </button>
+            </div>
+            <div id="formError" class="alert-error hidden"></div>
           </div>
-          <div class="table-filters">
-            <select id="postChannelFilter" class="select-compact">
-              <option value="">Tất cả kênh</option>
-            </select>
-            <input id="searchInput" type="search" class="input-compact" placeholder="Tìm kênh hoặc nội dung..." />
-            <select id="sortSelect" class="select-compact"></select>
+        </div>
+      </section>
+
+      <!-- Live Progress Card -->
+      <section id="progressCard" class="card hidden">
+        <div class="progress-header">
+          <div>
+            <strong id="progressTitle">Đang kiểm tra...</strong>
+            <span id="progressMeta" class="muted"></span>
+          </div>
+          <div class="progress-right">
+            <span id="progressPercent" class="percent-text">0%</span>
+          </div>
+        </div>
+        <div class="progress-track">
+          <div id="progressBar" class="progress-fill" style="width: 0%"></div>
+        </div>
+        <div id="activeChannelsRow" class="active-channels"></div>
+        <details open class="log-details">
+          <summary>Nhật ký chạy realtime</summary>
+          <div id="logBox" class="log-box"></div>
+        </details>
+      </section>
+
+      <!-- Results Section -->
+      <section id="resultsSection" class="hidden">
+        <div class="results-toolbar">
+          <div>
+            <div class="results-title-row">
+              <h2 class="section-title">Kết quả kiểm tra</h2>
+              <span id="reportPlatformBadge" class="badge badge-info"
+                >TikTok</span
+              >
+            </div>
+            <p id="reportMetaText" class="subtitle"></p>
+          </div>
+          <div class="results-actions">
+            <button
+              id="retryFailedBtn"
+              type="button"
+              class="btn btn-warn hidden"
+            >
+              🔄 Chạy lại kênh lỗi (0)
+            </button>
+            <button id="exportExcelBtn" type="button" class="btn btn-success">
+              📥 Tải báo cáo Excel (.xlsx)
+            </button>
           </div>
         </div>
 
-        <div id="filterSummaryBar" class="filter-summary-bar hidden">
-          <span id="filterSummaryText" class="filter-summary-text"></span>
-          <button id="clearFilterBtn" type="button" class="btn btn-ghost btn-sm">✕ Bỏ lọc</button>
-        </div>
-
-        <!-- Channels Table -->
-        <div id="channelsTab" class="table-wrap">
-          <table>
-            <thead>
-              <tr>
-                <th>#</th>
-                <th id="channelsColName">Kênh TikTok</th>
-                <th>Trạng thái</th>
-                <th class="num">Followers</th>
-                <th class="num">Số bài</th>
-                <th class="num">Tổng Views</th>
-                <th class="num">Likes</th>
-                <th class="num">Comments</th>
-                <th class="num">Shares</th>
-                <th class="num">Saves</th>
-                <th class="num">Tổng TT</th>
-                <th class="num">TB Views</th>
-                <th class="num">Eng Rate</th>
-                <th>Top Post</th>
-              </tr>
-            </thead>
-            <tbody id="channelsTbody"></tbody>
-            <tfoot id="channelsTfoot"></tfoot>
-          </table>
-        </div>
-
-        <!-- Posts Table -->
-        <div id="postsTab" class="table-wrap hidden">
-          <table>
-            <thead>
-              <tr>
-                <th>#</th>
-                <th id="postsColName">Kênh</th>
-                <th>Ngày đăng</th>
-                <th>Nội dung / Caption</th>
-                <th class="num">Views</th>
-                <th class="num">Likes</th>
-                <th class="num">Comments</th>
-                <th class="num">Shares</th>
-                <th class="num">Saves</th>
-                <th class="num">Tổng TT</th>
-                <th class="num">Eng Rate</th>
-                <th>Link</th>
-              </tr>
-            </thead>
-            <tbody id="postsTbody"></tbody>
-            <tfoot id="postsTfoot"></tfoot>
-          </table>
-          <div id="postsLoadMoreRow" class="load-more-row hidden">
-            <button id="postsLoadMoreBtn" type="button" class="btn btn-ghost btn-sm">Hiển thị thêm bài đăng</button>
+        <!-- KPI Cards -->
+        <div class="kpi-grid">
+          <div class="kpi-card">
+            <span class="kpi-label">Kênh đã kiểm tra</span>
+            <strong id="kpiChannels" class="kpi-value">0</strong>
+            <span id="kpiChannelsSub" class="kpi-sub"></span>
+          </div>
+          <div class="kpi-card">
+            <span class="kpi-label">Tổng bài đăng</span>
+            <strong id="kpiPosts" class="kpi-value">0</strong>
+            <span id="kpiPostsSub" class="kpi-sub"></span>
+          </div>
+          <div class="kpi-card">
+            <span id="kpiViewsLabel" class="kpi-label">Tổng Views</span>
+            <strong id="kpiViews" class="kpi-value">0</strong>
+            <span id="kpiViewsSub" class="kpi-sub"></span>
+          </div>
+          <div class="kpi-card">
+            <span class="kpi-label">Tổng Comments</span>
+            <strong id="kpiComments" class="kpi-value">0</strong>
+            <span id="kpiCommentsSub" class="kpi-sub"></span>
+          </div>
+          <div class="kpi-card accent">
+            <span id="kpiShareSaveLabel" class="kpi-label"
+              >Tổng Shares + Saves</span
+            >
+            <strong id="kpiShareSave" class="kpi-value">0</strong>
+            <span id="kpiShareSaveSub" class="kpi-sub"></span>
           </div>
         </div>
-      </div>
-    </section>
-  </div>
-</body>
+
+        <!-- Tabs + Tables -->
+        <div class="card table-card">
+          <div class="tabs-bar">
+            <div class="tabs">
+              <button type="button" class="tab active" data-tab="channels">
+                📊 Tổng hợp theo kênh (<span id="tabChannelsCount">0</span>)
+              </button>
+              <button type="button" class="tab" data-tab="posts">
+                🎬 Chi tiết từng Post (<span id="tabPostsCount">0</span>)
+              </button>
+            </div>
+            <div class="table-filters">
+              <select id="postChannelFilter" class="select-compact">
+                <option value="">Tất cả kênh</option>
+              </select>
+              <input
+                id="searchInput"
+                type="search"
+                class="input-compact"
+                placeholder="Tìm kênh hoặc nội dung..."
+              />
+              <select id="sortSelect" class="select-compact"></select>
+            </div>
+          </div>
+
+          <div id="filterSummaryBar" class="filter-summary-bar hidden">
+            <span id="filterSummaryText" class="filter-summary-text"></span>
+            <button
+              id="clearFilterBtn"
+              type="button"
+              class="btn btn-ghost btn-sm"
+            >
+              ✕ Bỏ lọc
+            </button>
+          </div>
+
+          <!-- Channels Table -->
+          <div id="channelsTab" class="table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th>#</th>
+                  <th id="channelsColName">Kênh TikTok</th>
+                  <th>Trạng thái</th>
+                  <th class="num">Followers</th>
+                  <th class="num">Số bài</th>
+                  <th class="num">Tổng Views</th>
+                  <th class="num">Likes</th>
+                  <th class="num">Comments</th>
+                  <th class="num">Shares</th>
+                  <th class="num">Saves</th>
+                  <th class="num">Tổng TT</th>
+                  <th class="num">TB Views</th>
+                  <th class="num">Eng Rate</th>
+                  <th>Top Post</th>
+                </tr>
+              </thead>
+              <tbody id="channelsTbody"></tbody>
+              <tfoot id="channelsTfoot"></tfoot>
+            </table>
+          </div>
+
+          <!-- Posts Table -->
+          <div id="postsTab" class="table-wrap hidden">
+            <table>
+              <thead>
+                <tr>
+                  <th>#</th>
+                  <th id="postsColName">Kênh</th>
+                  <th>Ngày đăng</th>
+                  <th>Nội dung / Caption</th>
+                  <th class="num">Views</th>
+                  <th class="num">Likes</th>
+                  <th class="num">Comments</th>
+                  <th class="num">Shares</th>
+                  <th class="num">Saves</th>
+                  <th class="num">Tổng TT</th>
+                  <th class="num">Eng Rate</th>
+                  <th>Link</th>
+                </tr>
+              </thead>
+              <tbody id="postsTbody"></tbody>
+              <tfoot id="postsTfoot"></tfoot>
+            </table>
+            <div id="postsLoadMoreRow" class="load-more-row hidden">
+              <button
+                id="postsLoadMoreBtn"
+                type="button"
+                class="btn btn-ghost btn-sm"
+              >
+                Hiển thị thêm bài đăng
+              </button>
+            </div>
+          </div>
+        </div>
+      </section>
+    </div>
+  </body>
 </html>
