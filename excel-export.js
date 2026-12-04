@@ -412,5 +412,246 @@
     setTimeout(() => URL.revokeObjectURL(url), 5000);
   }
 
-  global.TikTokExcel = { downloadExcelReport };
+  function cellToText(val) {
+    if (val === null || val === undefined) return "";
+    if (typeof val === "object") {
+      if (typeof val.text === "string") return val.text.trim();
+      if (Array.isArray(val.richText)) {
+        return val.richText.map((r) => r.text || "").join("").trim();
+      }
+      if (val.result !== undefined && val.result !== null) return String(val.result).trim();
+    }
+    return String(val).trim();
+  }
+
+  function normalizeProvider(rawProvider, rawToken) {
+    const p = String(rawProvider || "")
+      .trim()
+      .toLowerCase()
+      .replace(/[\s_-]+/g, "");
+    if (p.includes("scrappa")) return "scrappa";
+    if (p.includes("apify")) return "apify";
+    const tk = String(rawToken || "").trim();
+    if (/^apify_api_/i.test(tk)) return "apify";
+    return p || "apify";
+  }
+
+  function isPlaceholderToken(tk) {
+    const s = String(tk || "").trim();
+    if (!s || s.length < 8) return true;
+    if (/^(apify_api_x+|scrappa_x+|your_|example|demo|placeholder)/i.test(s)) return true;
+    if (/x{6,}/i.test(s)) return true;
+    return false;
+  }
+
+  function parseRowsToKeys(rows) {
+    if (!Array.isArray(rows) || rows.length === 0) return [];
+    const headerRow = rows[0].map((c) =>
+      String(c || "")
+        .trim()
+        .toLowerCase()
+        .normalize("NFD")
+        .replace(/[\u0300-\u036f]/g, "")
+        .replace(/[\s-]+/g, "_")
+    );
+
+    let providerIdx = -1;
+    let tokenIdx = -1;
+    let labelIdx = -1;
+    let hasHeader = false;
+
+    headerRow.forEach((h, idx) => {
+      if (["provider", "loai", "nguon", "platform", "service", "nha_cung_cap"].includes(h)) {
+        providerIdx = idx;
+        hasHeader = true;
+      } else if (["token", "api_key", "apikey", "key", "apify_token", "secret"].includes(h)) {
+        tokenIdx = idx;
+        hasHeader = true;
+      } else if (["ghi_chu", "ghichu", "label", "note", "ten", "name", "mo_ta"].includes(h)) {
+        labelIdx = idx;
+        hasHeader = true;
+      }
+    });
+
+    const startRow = hasHeader ? 1 : 0;
+    const out = [];
+    const seen = new Set();
+
+    for (let r = startRow; r < rows.length; r++) {
+      const cols = rows[r].map((c) => String(c || "").trim());
+      if (cols.every((c) => !c)) continue;
+      if (cols[0] && cols[0].startsWith("#")) continue;
+
+      let rawProvider = "";
+      let rawToken = "";
+      let rawLabel = "";
+
+      if (hasHeader && tokenIdx >= 0) {
+        rawProvider = providerIdx >= 0 ? cols[providerIdx] || "" : "";
+        rawToken = cols[tokenIdx] || "";
+        rawLabel = labelIdx >= 0 ? cols[labelIdx] || "" : "";
+      } else if (cols.length >= 2 && /^(apify|scrappa)$/i.test(cols[0])) {
+        rawProvider = cols[0];
+        rawToken = cols[1];
+        rawLabel = cols[2] || "";
+      } else if (cols.length === 1 && cols[0].includes("=")) {
+        const eq = cols[0].indexOf("=");
+        const k = cols[0].slice(0, eq).trim();
+        const v = cols[0].slice(eq + 1).trim().replace(/^["']|["']$/g, "");
+        rawProvider = k;
+        rawToken = v;
+        rawLabel = k;
+      } else {
+        rawToken = cols[0] || "";
+        rawLabel = cols[1] || "";
+      }
+
+      rawToken = rawToken.replace(/^["']|["']$/g, "").trim();
+      if (isPlaceholderToken(rawToken)) continue;
+
+      const provider = normalizeProvider(rawProvider, rawToken);
+      const dedup = `${provider}::${rawToken}`;
+      if (seen.has(dedup)) continue;
+      seen.add(dedup);
+
+      out.push({
+        provider,
+        token: rawToken,
+        label: rawLabel || `${provider === "scrappa" ? "Scrappa" : "Apify"} #${out.length + 1}`,
+      });
+    }
+
+    return out;
+  }
+
+  function parseCsvText(text) {
+    const lines = String(text || "").split(/\r?\n/);
+    const rows = [];
+    for (const line of lines) {
+      const trimmed = line.trim();
+      if (!trimmed || trimmed.startsWith("#")) continue;
+      const cols = [];
+      let cur = "";
+      let inQuotes = false;
+      for (let i = 0; i < line.length; i++) {
+        const ch = line[i];
+        if (ch === '"') {
+          if (inQuotes && line[i + 1] === '"') {
+            cur += '"';
+            i += 1;
+          } else {
+            inQuotes = !inQuotes;
+          }
+        } else if ((ch === "," || ch === ";" || ch === "\t") && !inQuotes) {
+          cols.push(cur.trim());
+          cur = "";
+        } else {
+          cur += ch;
+        }
+      }
+      cols.push(cur.trim());
+      rows.push(cols);
+    }
+    return rows;
+  }
+
+  async function parseKeysFromFile(file) {
+    if (!file) return [];
+    const name = String(file.name || "").toLowerCase();
+
+    if (name.endsWith(".xlsx") || name.endsWith(".xls")) {
+      if (!global.ExcelJS) {
+        throw new Error("Thư viện ExcelJS chưa tải xong. Vui lòng thử lại.");
+      }
+      const buf = await file.arrayBuffer();
+      const wb = new global.ExcelJS.Workbook();
+      await wb.xlsx.load(buf);
+      const ws = wb.worksheets[0];
+      if (!ws) return [];
+
+      const rows = [];
+      ws.eachRow({ includeEmpty: false }, (row) => {
+        const vals = [];
+        const maxCol = Math.max(row.cellCount, 3);
+        for (let c = 1; c <= maxCol; c++) {
+          vals.push(cellToText(row.getCell(c).value));
+        }
+        rows.push(vals);
+      });
+      return parseRowsToKeys(rows);
+    }
+
+    const text = await file.text();
+    const rows = parseCsvText(text);
+    return parseRowsToKeys(rows);
+  }
+
+  async function downloadKeyTemplateExcel() {
+    if (!global.ExcelJS) {
+      throw new Error("Thư viện ExcelJS chưa tải xong. Vui lòng kiểm tra kết nối mạng và thử lại.");
+    }
+
+    const wb = new global.ExcelJS.Workbook();
+    wb.creator = "TikTok & Facebook Interaction Tracker";
+    wb.created = new Date();
+
+    const ws = wb.addWorksheet("API_Keys");
+    styleHeaderRow(ws, 1, ["provider", "token", "ghi_chu"]);
+
+    const sampleRows = [
+      ["apify", "apify_api_xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx", "Apify chính (thay bằng key thật)"],
+      ["apify", "apify_api_yyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy", "Apify dự phòng (tự chạy tiếp khi key 1 hết)"],
+      ["scrappa", "scrappa_xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx", "Scrappa (dành cho TikTok, tùy chọn)"],
+    ];
+
+    sampleRows.forEach((vals, idx) => {
+      const row = ws.getRow(idx + 2);
+      row.height = 22;
+      vals.forEach((v, ci) => {
+        const cell = row.getCell(ci + 1);
+        cell.value = v;
+        cell.font = { name: "Calibri", size: 10, color: { argb: "FF334155" } };
+        cell.border = THIN_BORDER;
+        cell.alignment = { horizontal: ci === 0 ? "center" : "left", vertical: "center" };
+      });
+    });
+
+    ws.getColumn(1).width = 14;
+    ws.getColumn(2).width = 48;
+    ws.getColumn(3).width = 42;
+
+    // Keep the provider dropdown on new rows as users extend the template.
+    ws.dataValidations.add("A2:A1048576", {
+      type: "list",
+      allowBlank: true,
+      formulae: ['"apify,scrappa"'],
+      showInputMessage: true,
+      promptTitle: "Chọn provider",
+      prompt: "Chọn apify hoặc scrappa từ danh sách thả xuống.",
+      showErrorMessage: true,
+      errorStyle: "stop",
+      errorTitle: "Provider không hợp lệ",
+      error: "Vui lòng chọn apify hoặc scrappa trong danh sách.",
+    });
+
+    const buffer = await wb.xlsx.writeBuffer();
+    const blob = new Blob([buffer], {
+      type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+    });
+
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = "api_keys_template.xlsx";
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 5000);
+  }
+
+  global.TikTokExcel = {
+    downloadExcelReport,
+    downloadKeyTemplateExcel,
+    parseKeysFromFile,
+  };
 })(window);

@@ -78,7 +78,16 @@
                 type="button"
                 class="btn btn-ghost btn-sm"
               >
-                Kiểm tra token
+                Kiểm tra
+              </button>
+              <button
+                id="openKeyImportBtn"
+                type="button"
+                class="btn btn-ghost btn-sm"
+                aria-haspopup="dialog"
+                aria-controls="keyImportDialog"
+              >
+                📂 Nhập Excel Key
               </button>
               <a
                 class="btn btn-ghost btn-sm"
@@ -103,8 +112,21 @@
               <span>Lưu token trên trình duyệt này (localStorage)</span>
             </label>
             <span id="tokenVerifyMsg" class="hint-inline"
-              >Token chỉ lưu cục bộ trên máy bạn</span
+              >Token chỉ lưu cục bộ trên máy bạn · Hỗ trợ nhập nhiều key từ Excel để tự chuyển khi hết hạn mức</span
             >
+          </div>
+          <div id="keyPoolPanel" class="key-pool-panel hidden">
+            <div class="key-pool-header">
+              <div class="key-pool-heading">
+                <span id="keyPoolSummary" class="key-pool-summary"></span>
+                <span id="keyPoolStatusSummary" class="key-pool-caption"></span>
+              </div>
+              <div class="key-pool-actions">
+                <button id="viewAllKeysBtn" type="button" class="btn btn-ghost btn-sm" aria-haspopup="dialog" aria-controls="keyPoolDialog">
+                  Xem tất cả key ↗
+                </button>
+              </div>
+            </div>
           </div>
         </div>
       </section>
@@ -518,5 +540,48 @@
         </div>
       </section>
     </div>
+    <dialog id="keyPoolDialog" class="key-import-dialog key-pool-dialog" aria-labelledby="keyPoolDialogTitle" aria-describedby="keyPoolDialogDescription">
+      <div class="key-import-header">
+        <h2 id="keyPoolDialogTitle">Tất cả API key</h2>
+        <button id="closeKeyPoolBtn" type="button" class="btn btn-ghost btn-sm" aria-label="Đóng danh sách key">✕</button>
+      </div>
+      <p id="keyPoolDialogDescription">Apify tự chuyển key khi hết hạn mức. Key Scrappa hiện chỉ được lưu, chưa hỗ trợ lấy dữ liệu.</p>
+      <div class="key-pool-dialog-toolbar">
+        <span id="keyPoolDialogSummary" class="key-pool-summary" role="status"></span>
+        <div class="key-pool-actions">
+          <button id="verifyAllKeysBtn" type="button" class="btn btn-ghost btn-sm">🔍 Kiểm tra tất cả key</button>
+          <button id="clearKeyPoolBtn" type="button" class="btn btn-ghost btn-sm">Xóa danh sách</button>
+        </div>
+      </div>
+      <div id="keyPoolList" class="key-pool-list">
+        <ul id="keyPoolRows" class="key-pool-rows"></ul>
+      </div>
+    </dialog>
+    <dialog id="keyImportDialog" class="key-import-dialog" aria-labelledby="keyImportTitle" aria-describedby="keyImportDescription">
+      <div class="key-import-header">
+        <h2 id="keyImportTitle">Nhập danh sách API key</h2>
+        <button id="closeKeyImportBtn" type="button" class="btn btn-ghost btn-sm" aria-label="Đóng hướng dẫn">✕</button>
+      </div>
+      <p id="keyImportDescription">Nạp nhiều Apify key để tự chuyển sang key tiếp theo khi hết hạn mức.</p>
+      <ol class="key-import-steps">
+        <li><strong>Tải file mẫu</strong> bằng nút bên dưới và mở bằng Excel.</li>
+        <li><strong>Điền key của bạn</strong>, mỗi dòng một key. Giữ nguyên hàng tiêu đề:
+          <ul>
+            <li><code>provider</code>: chọn <code>apify</code> hoặc <code>scrappa</code> từ danh sách thả xuống trong ô.</li>
+            <li><code>token</code>: thay token mẫu bằng API key thật.</li>
+            <li><code>ghi_chu</code>: tên dễ nhớ cho key (không bắt buộc).</li>
+          </ul>
+        </li>
+        <li><strong>Lưu file .xlsx rồi chọn “Chọn file để nhập”.</strong> Danh sách key và kết quả kiểm tra sẽ xuất hiện trên trang.</li>
+      </ol>
+      <p class="key-import-note">Xóa các dòng mẫu không sử dụng trước khi nhập. Key Scrappa hiện chỉ được lưu, chưa hỗ trợ lấy dữ liệu.</p>
+      <p id="keyImportMessage" class="hint-inline err" role="status"></p>
+      <div class="key-import-actions">
+        <button id="downloadKeyTemplateBtn" type="button" class="btn btn-ghost">📥 Tải file mẫu</button>
+        <button id="chooseKeyFileBtn" type="button" class="btn btn-primary">📂 Chọn file để nhập</button>
+      </div>
+      <p class="key-import-formats">Định dạng hỗ trợ: .xlsx, .csv, .txt, .env.</p>
+      <input id="tokenFileInput" type="file" accept=".xlsx,.csv,.txt,.env" hidden />
+    </dialog>
   </body>
 </html>

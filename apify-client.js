@@ -437,8 +437,37 @@
     });
   }
 
+  function isTokenExhaustedError(err) {
+    if (!err || err.name === "AbortError") return false;
+    const status = err.status || 0;
+    const code = String(err.code || "").toLowerCase();
+    const msg = String(err.message || "").toLowerCase();
+
+    if (status === 401 || status === 403) return true;
+    if (status === 402) {
+      // Transient memory/concurrency limits are retryable on the SAME token, not quota exhaustion
+      const isTransientMem =
+        code.includes("memory-limit") ||
+        code.includes("actor-memory") ||
+        msg.includes("memory limit") ||
+        msg.includes("concurrent");
+      return !isTransientMem;
+    }
+    if (
+      code.includes("usage-limit") ||
+      code.includes("monthly-usage") ||
+      code.includes("insufficient") ||
+      msg.includes("monthly usage hard limit") ||
+      msg.includes("exceeded") && msg.includes("limit") && msg.includes("usage")
+    ) {
+      return true;
+    }
+    return false;
+  }
+
   function isRetryableError(err) {
     if (!err || err.name === "AbortError" || err.noRetry) return false;
+    if (isTokenExhaustedError(err)) return false;
     const status = err.status || 0;
     const code = String(err.code || "").toLowerCase();
     const msg = String(err.message || "").toLowerCase();
@@ -455,6 +484,67 @@
       return true;
     }
     return false;
+  }
+
+  function createApifyTokenPool(token, tokens) {
+    const rawList = [];
+    if (Array.isArray(tokens) && tokens.length > 0) {
+      for (const entry of tokens) {
+        if (typeof entry === "string") {
+          const tk = entry.trim();
+          if (tk) rawList.push({ token: tk, provider: "apify", label: "" });
+        } else if (entry && typeof entry === "object") {
+          const tk = String(entry.token || "").trim();
+          const prov = String(entry.provider || "apify").trim().toLowerCase();
+          if (tk && (prov === "apify" || !prov)) {
+            rawList.push({
+              id: entry.id || "",
+              token: tk,
+              provider: "apify",
+              label: String(entry.label || "").trim(),
+            });
+          }
+        }
+      }
+    }
+    if (rawList.length === 0 && token) {
+      const tk = String(token).trim();
+      if (tk) rawList.push({ token: tk, provider: "apify", label: "" });
+    }
+
+    const seen = new Set();
+    const entries = [];
+    for (const item of rawList) {
+      if (seen.has(item.token)) continue;
+      seen.add(item.token);
+      entries.push({
+        id: item.id || `apify_${entries.length + 1}`,
+        index: entries.length + 1,
+        token: item.token,
+        provider: "apify",
+        label: item.label || `Apify #${entries.length + 1}`,
+        exhausted: false,
+        exhaustedReason: "",
+      });
+    }
+
+    return {
+      entries,
+      getActive() {
+        return entries.find((e) => !e.exhausted) || null;
+      },
+      markExhausted(tk, reason) {
+        const entry = entries.find((e) => e.token === tk);
+        if (entry && !entry.exhausted) {
+          entry.exhausted = true;
+          entry.exhaustedReason = reason || "Hết hạn mức / không hợp lệ";
+        }
+        return this.getActive();
+      },
+      remainingCount() {
+        return entries.filter((e) => !e.exhausted).length;
+      },
+    };
   }
 
   async function apifyFetch(path, token, options = {}) {
@@ -922,6 +1012,7 @@
 
   async function scrapeChannelBatch({
     token,
+    tokenPool,
     platform = "tiktok",
     actorId,
     channels: batchChannels,
@@ -933,6 +1024,7 @@
     maxRetries = 2,
     signal,
     onRetry,
+    onTokenSwitch,
     onUnmatched,
   }) {
     const cfg = getPlatformConfig(platform);
@@ -941,64 +1033,102 @@
     const perChannelSecs = isFacebookPlatform(platform) ? 60 : 45;
     const effectiveTimeout = timeoutSecs || Math.min(600, 150 + batchChannels.length * perChannelSecs);
     const totalAttempts = Math.max(1, 1 + Math.max(0, maxRetries));
+    const pool = tokenPool || createApifyTokenPool(token, null);
+    const maxTokenSwitches = Math.max(1, pool.entries.length);
 
     let rawItems = null;
     let lastError = null;
+    let usedEntry = null;
 
-    for (let attempt = 1; attempt <= totalAttempts; attempt++) {
-      if (signal && signal.aborted) {
-        throw makeAbortError();
+    for (let tokenTurn = 0; tokenTurn < maxTokenSwitches; tokenTurn++) {
+      const activeEntry = pool.getActive();
+      if (!activeEntry) {
+        if (!lastError) {
+          lastError = new Error("Tất cả Apify token trong danh sách đã hết hạn mức hoặc không hợp lệ.");
+        }
+        break;
       }
-      try {
-        rawItems = await runSingleApifyBatchAttempt({
-          token,
-          platform,
-          actorSlug,
-          batchChannels,
-          startDate,
-          maxPosts,
-          timeoutSecs: effectiveTimeout,
-          memoryMbytes,
-          signal,
-          onPollRetry: (pollTry, waitMs, reason) => {
-            if (onRetry) {
-              onRetry({
-                kind: "poll",
-                channels: batchChannels,
-                attempt: pollTry,
-                maxAttempts: 5,
-                delayMs: waitMs,
+
+      usedEntry = activeEntry;
+      let switchedToken = false;
+
+      for (let attempt = 1; attempt <= totalAttempts; attempt++) {
+        if (signal && signal.aborted) {
+          throw makeAbortError();
+        }
+        try {
+          rawItems = await runSingleApifyBatchAttempt({
+            token: activeEntry.token,
+            platform,
+            actorSlug,
+            batchChannels,
+            startDate,
+            maxPosts,
+            timeoutSecs: effectiveTimeout,
+            memoryMbytes,
+            signal,
+            onPollRetry: (pollTry, waitMs, reason) => {
+              if (onRetry) {
+                onRetry({
+                  kind: "poll",
+                  channels: batchChannels,
+                  attempt: pollTry,
+                  maxAttempts: 5,
+                  delayMs: waitMs,
+                  reason,
+                });
+              }
+            },
+          });
+          lastError = null;
+          break;
+        } catch (err) {
+          if (err && err.name === "AbortError") {
+            throw err;
+          }
+          lastError = err;
+
+          if (isTokenExhaustedError(err)) {
+            const reason = err?.message || String(err);
+            const nextEntry = pool.markExhausted(activeEntry.token, reason);
+            if (onTokenSwitch) {
+              onTokenSwitch({
+                fromEntry: activeEntry,
+                toEntry: nextEntry,
                 reason,
+                channels: batchChannels,
               });
             }
-          },
-        });
-        lastError = null;
-        break;
-      } catch (err) {
-        if (err && err.name === "AbortError") {
-          throw err;
-        }
-        lastError = err;
-        if (attempt < totalAttempts && isRetryableError(err)) {
-          const isMem =
-            err.status === 402 ||
-            String(err.code || "").toLowerCase().includes("memory");
-          const baseDelay = isMem ? 8000 : 4000;
-          const delayMs = baseDelay * attempt + Math.floor(Math.random() * 1500);
-          if (onRetry) {
-            onRetry({
-              kind: "run",
-              channels: batchChannels,
-              attempt: attempt + 1,
-              maxAttempts: totalAttempts,
-              delayMs,
-              reason: err?.message || String(err),
-            });
+            if (nextEntry) {
+              switchedToken = true;
+            }
+            break;
           }
-          await sleepWithSignal(delayMs, signal);
-          continue;
+
+          if (attempt < totalAttempts && isRetryableError(err)) {
+            const isMem =
+              err.status === 402 ||
+              String(err.code || "").toLowerCase().includes("memory");
+            const baseDelay = isMem ? 8000 : 4000;
+            const delayMs = baseDelay * attempt + Math.floor(Math.random() * 1500);
+            if (onRetry) {
+              onRetry({
+                kind: "run",
+                channels: batchChannels,
+                attempt: attempt + 1,
+                maxAttempts: totalAttempts,
+                delayMs,
+                reason: err?.message || String(err),
+              });
+            }
+            await sleepWithSignal(delayMs, signal);
+            continue;
+          }
+          break;
         }
+      }
+
+      if (!lastError || !switchedToken) {
         break;
       }
     }
@@ -1038,9 +1168,21 @@
       });
     }
 
-    return batchChannels.map((ch) =>
-      buildChannelResult(ch, grouped.get(ch) || [], startDate, endDate, checkedAt, platform, maxPosts)
-    );
+    return batchChannels.map((ch) => {
+      const res = buildChannelResult(
+        ch,
+        grouped.get(ch) || [],
+        startDate,
+        endDate,
+        checkedAt,
+        platform,
+        maxPosts
+      );
+      if (usedEntry) {
+        res.summary.source_key = usedEntry.label;
+      }
+      return res;
+    });
   }
 
   function computeTotals(channelSummaries, posts, platform = "tiktok") {
@@ -1090,6 +1232,7 @@
 
   async function runChannelAudit({
     token,
+    tokens,
     platform = "tiktok",
     actorId,
     channels,
@@ -1104,6 +1247,7 @@
     signal,
   }) {
     const startedAt = nowLocalTimestamp();
+    const tokenPool = createApifyTokenPool(token, tokens);
     const safeBatchSize = Math.max(1, Math.min(10, parseInt(batchSize, 10) || 1));
     const batches = chunkArray(channels, safeBatchSize);
     const queue = [...batches];
@@ -1128,6 +1272,7 @@
         try {
           const results = await scrapeChannelBatch({
             token,
+            tokenPool,
             platform,
             actorId,
             channels: batchChannels,
@@ -1140,6 +1285,11 @@
             onRetry: (info) => {
               if (onProgress) {
                 onProgress(Object.assign({ type: "retry", platform }, info));
+              }
+            },
+            onTokenSwitch: (info) => {
+              if (onProgress) {
+                onProgress(Object.assign({ type: "token_switch", platform }, info));
               }
             },
             onUnmatched: (info) => {
@@ -1226,7 +1376,9 @@
     parseChannels,
     buildRunInput,
     resolveItemChannel,
+    isTokenExhaustedError,
     isRetryableError,
+    createApifyTokenPool,
     buildChannelResult,
     verifyApifyToken,
     fetchApifyLimits,

@@ -3,6 +3,7 @@
 
   const $ = (id) => document.getElementById(id);
   const STORAGE_TOKEN_KEY = "tiktok_tracker_apify_token";
+  const STORAGE_KEY_POOL = "tiktok_tracker_key_pool";
   const STORAGE_CHANNELS_KEY = "tiktok_tracker_channels_draft";
   const STORAGE_PLATFORM_KEY = "tiktok_tracker_platform";
   const STORAGE_LAST_REPORT_KEY = "tiktok_tracker_last_report";
@@ -14,6 +15,7 @@
   let activeTab = "channels";
   let currentReport = null;
   let postsVisibleLimit = POSTS_PAGE_SIZE;
+  let keyPool = [];
   const sessionReports = [];
 
   const fmt = (n) => (n === null || n === undefined || n === "" ? "—" : Number(n).toLocaleString("en-US"));
@@ -175,10 +177,165 @@
     setDateInput("endDate", "endDatePicker", toIsoDate(today));
   }
 
+  function maskToken(tk) {
+    const s = String(tk || "").trim();
+    if (s.length <= 12) return s ? `${s.slice(0, 3)}…${s.slice(-3)}` : "";
+    return `${s.slice(0, 8)}…${s.slice(-4)}`;
+  }
+
+  function makeKeyId() {
+    return `k_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 7)}`;
+  }
+
+  function getApifyTokensForRun() {
+    const manual = $("tokenInput").value.trim();
+    const list = [];
+    const seen = new Set();
+
+    const addEntry = (entry) => {
+      const tk = String(entry.token || "").trim();
+      if (!tk || seen.has(tk)) return;
+      seen.add(tk);
+      list.push({
+        id: entry.id || makeKeyId(),
+        provider: "apify",
+        token: tk,
+        label: entry.label || `Apify #${list.length + 1}`,
+        exhausted: entry.status === "exhausted",
+      });
+    };
+
+    // Prioritize non-exhausted pool keys first, then manual key if not in pool
+    const apifyPool = keyPool.filter((k) => k.provider === "apify");
+    apifyPool.filter((k) => k.status !== "exhausted").forEach(addEntry);
+    if (manual) {
+      addEntry({ id: "manual", token: manual, label: "Token nhập tay", status: "ready" });
+    }
+    apifyPool.filter((k) => k.status === "exhausted").forEach(addEntry);
+    return list;
+  }
+
+  function saveKeyPoolIfAllowed() {
+    if ($("rememberTokenChk").checked) {
+      try {
+        const serializable = keyPool.map((k) => ({
+          id: k.id,
+          provider: k.provider,
+          token: k.token,
+          label: k.label,
+        }));
+        if (serializable.length > 0) {
+          localStorage.setItem(STORAGE_KEY_POOL, JSON.stringify(serializable));
+        } else {
+          localStorage.removeItem(STORAGE_KEY_POOL);
+        }
+      } catch (_) {}
+    } else {
+      localStorage.removeItem(STORAGE_KEY_POOL);
+    }
+  }
+
+  function loadSavedKeyPool() {
+    try {
+      const raw = localStorage.getItem(STORAGE_KEY_POOL);
+      if (!raw) return [];
+      const parsed = JSON.parse(raw);
+      if (!Array.isArray(parsed)) return [];
+      return parsed
+        .filter((k) => k && typeof k.token === "string" && k.token.trim())
+        .map((k, idx) => ({
+          id: k.id || makeKeyId(),
+          provider: String(k.provider || "apify").toLowerCase(),
+          token: k.token.trim(),
+          label: String(k.label || "").trim() || `${k.provider === "scrappa" ? "Scrappa" : "Apify"} #${idx + 1}`,
+          status: "ready",
+          statusText: k.provider === "scrappa" ? "Đã lưu (chờ tích hợp)" : "Sẵn sàng",
+          usedUsd: null,
+          maxUsd: null,
+          remainingUsd: null,
+        }));
+    } catch (_) {
+      return [];
+    }
+  }
+
+  function renderKeyPool() {
+    const panel = $("keyPoolPanel");
+    const summaryEl = $("keyPoolSummary");
+    const listEl = $("keyPoolRows");
+    if (!panel || !summaryEl || !listEl) return;
+
+    if (keyPool.length === 0) {
+      panel.classList.add("hidden");
+      listEl.innerHTML = "";
+      if ($("keyPoolDialog").open) $("keyPoolDialog").close();
+      updateTokenBadge();
+      return;
+    }
+
+    const apifyCount = keyPool.filter((k) => k.provider === "apify").length;
+    const scrappaCount = keyPool.filter((k) => k.provider === "scrappa").length;
+    const parts = [];
+    if (apifyCount > 0) parts.push(`${apifyCount} Apify`);
+    if (scrappaCount > 0) parts.push(`${scrappaCount} Scrappa`);
+    const otherCount = keyPool.length - apifyCount - scrappaCount;
+    if (otherCount > 0) parts.push(`${otherCount} khác`);
+
+    summaryEl.textContent = `Danh sách API key · ${keyPool.length} key (${parts.join(" · ")})`;
+    const statusLabels = [
+      ["ok", "khả dụng"], ["error", "lỗi"], ["exhausted", "hết hạn mức"],
+      ["checking", "đang kiểm tra"], ["ready", "chưa kiểm tra"],
+    ];
+    const statusSummary = statusLabels.map(([status, label]) => {
+      const count = keyPool.filter((k) => k.provider === "apify" && k.status === status).length;
+      return count ? `${count} ${label}` : "";
+    }).filter(Boolean);
+    if (scrappaCount) statusSummary.push(`${scrappaCount} Scrappa chờ tích hợp`);
+    $("keyPoolStatusSummary").textContent = statusSummary.join(" · ");
+    $("keyPoolDialogSummary").textContent = `${keyPool.length} key · ${parts.join(" · ")}`;
+
+    listEl.innerHTML = keyPool
+      .map((k) => {
+        const provClass = k.provider === "scrappa" ? "scrappa" : "apify";
+        const chipStatusClass =
+          k.status === "exhausted"
+            ? "status-exhausted"
+            : k.status === "error"
+            ? "status-error"
+            : k.status === "ok"
+            ? "status-ok"
+            : "";
+        const statusCls =
+          k.status === "ok"
+            ? "ok"
+            : k.status === "exhausted" || k.status === "error"
+            ? "err"
+            : k.status === "checking"
+            ? "warn"
+            : "";
+        return `<li class="key-chip ${chipStatusClass}" data-key-id="${escapeHtml(k.id)}">
+          <span class="key-provider-tag ${provClass}">${escapeHtml(k.provider)}</span>
+          <span class="key-label" title="${escapeHtml(k.label)}">${escapeHtml(k.label)}</span>
+          <span class="key-masked">${escapeHtml(maskToken(k.token))}</span>
+          <span class="key-status ${statusCls}" title="${escapeHtml(k.statusText || "Sẵn sàng")}">${escapeHtml(k.statusText || "Sẵn sàng")}</span>
+        </li>`;
+      })
+      .join("");
+
+    panel.classList.remove("hidden");
+    updateTokenBadge();
+  }
+
   function updateTokenBadge() {
-    const token = $("tokenInput").value.trim();
+    const manualToken = $("tokenInput").value.trim();
+    const apifyTokens = getApifyTokensForRun();
+    const scrappaCount = keyPool.filter((k) => k.provider === "scrappa").length;
     const badge = $("tokenBadge");
-    if (token) {
+    if (apifyTokens.length > 1 || (apifyTokens.length >= 1 && scrappaCount > 0)) {
+      badge.className = "badge badge-ok";
+      const extra = scrappaCount > 0 ? ` + ${scrappaCount} Scrappa` : "";
+      badge.textContent = `✓ Đã nạp ${apifyTokens.length} Apify${extra}`;
+    } else if (apifyTokens.length === 1 || manualToken) {
       badge.className = "badge badge-ok";
       badge.textContent = "✓ Đã nhập APIFY_TOKEN";
     } else {
@@ -249,6 +406,7 @@
     } else if (!$("rememberTokenChk").checked) {
       localStorage.removeItem(STORAGE_TOKEN_KEY);
     }
+    saveKeyPoolIfAllowed();
     updateTokenBadge();
   }
 
@@ -872,16 +1030,46 @@
     }
   }
 
+  function handleTokenSwitchEvent(report, ev) {
+    const platform = report.platform || "tiktok";
+    const channelsLabel = (ev.channels || []).map((c) => fmtChannel(c, platform)).join(", ");
+    const fromLabel = ev.fromEntry ? ev.fromEntry.label : "Key hiện tại";
+
+    if (ev.fromEntry && ev.fromEntry.token) {
+      const poolItem = keyPool.find((k) => k.token === ev.fromEntry.token);
+      if (poolItem) {
+        poolItem.status = "exhausted";
+        poolItem.statusText = "Hết hạn mức";
+        renderKeyPool();
+      }
+    }
+
+    if (ev.toEntry) {
+      addLog(
+        report,
+        `🔁 [${fromLabel}] hết hạn mức/lỗi (${ev.reason}) → tự chuyển sang [${ev.toEntry.label}] chạy tiếp: ${channelsLabel}`,
+        "warn"
+      );
+    } else {
+      addLog(
+        report,
+        `⛔ [${fromLabel}] hết hạn mức/lỗi (${ev.reason}) và không còn Apify key dự phòng cho: ${channelsLabel}`,
+        "error"
+      );
+    }
+  }
+
   async function startAudit() {
     if (isRunning) return;
     showError("");
 
-    const token = $("tokenInput").value.trim();
-    if (!token) {
-      showError("Vui lòng nhập APIFY_TOKEN trước khi kiểm tra.");
+    const apifyTokens = getApifyTokensForRun();
+    if (apifyTokens.length === 0) {
+      showError("Vui lòng nhập APIFY_TOKEN hoặc nhập file Excel chứa key trước khi kiểm tra.");
       $("tokenInput").focus();
       return;
     }
+    const token = apifyTokens[0].token;
     saveTokenIfAllowed();
 
     const platform = activePlatform;
@@ -942,9 +1130,10 @@
 
     const totalRuns = Math.ceil(channels.length / batchSize);
     const memNote = memoryMbytes > 0 ? `, RAM ${memoryMbytes}MB` : "";
+    const keyNote = apifyTokens.length > 1 ? `, ${apifyTokens.length} Apify key (tự chuyển nếu hết hạn mức)` : "";
     addLog(
       report,
-      `[${pCfg.label}] Bắt đầu kiểm tra ${channels.length} ${unit} (${isoToDmy(startDate)} → ${isoToDmy(endDate)}, tối đa ${maxPosts} bài/${unit}, gom ${batchSize} ${unit}/run ≈ ${totalRuns} run, ${concurrency} luồng${memNote}).`,
+      `[${pCfg.label}] Bắt đầu kiểm tra ${channels.length} ${unit} (${isoToDmy(startDate)} → ${isoToDmy(endDate)}, tối đa ${maxPosts} bài/${unit}, gom ${batchSize} ${unit}/run ≈ ${totalRuns} run, ${concurrency} luồng${memNote}${keyNote}).`,
       "info"
     );
 
@@ -963,6 +1152,7 @@
     try {
       const finalResult = await window.TikTokApify.runChannelAudit({
         token,
+        tokens: apifyTokens,
         platform,
         actorId,
         channels,
@@ -992,6 +1182,8 @@
             }
           } else if (ev.type === "retry") {
             logRetryEvent(report, ev);
+          } else if (ev.type === "token_switch") {
+            handleTokenSwitchEvent(report, ev);
           } else if (ev.type === "unmatched_items") {
             addLog(
               report,
@@ -1092,12 +1284,13 @@
     if (isRunning || !currentReport) return;
     showError("");
 
-    const token = $("tokenInput").value.trim();
-    if (!token) {
-      showError("Vui lòng nhập APIFY_TOKEN để chạy lại các kênh lỗi.");
+    const apifyTokens = getApifyTokensForRun();
+    if (apifyTokens.length === 0) {
+      showError("Vui lòng nhập APIFY_TOKEN hoặc nhập file Excel key để chạy lại các kênh lỗi.");
       $("tokenInput").focus();
       return;
     }
+    const token = apifyTokens[0].token;
 
     const report = currentReport;
     const platform = report.platform || "tiktok";
@@ -1137,6 +1330,7 @@
     try {
       await window.TikTokApify.runChannelAudit({
         token,
+        tokens: apifyTokens,
         platform,
         actorId,
         channels: failedChannels,
@@ -1156,6 +1350,8 @@
             addLog(report, `Đang chạy lại ${unit} ${fmtChannel(ev.channel, platform)}...`, "info");
           } else if (ev.type === "retry") {
             logRetryEvent(report, ev);
+          } else if (ev.type === "token_switch") {
+            handleTokenSwitchEvent(report, ev);
           } else if (ev.type === "channel_done") {
             report.active_channels = report.active_channels.filter((c) => c !== ev.channel);
             report.completed_channels = baseSucceededCount + ev.completed;
@@ -1247,12 +1443,157 @@
     }
   }
 
+  async function verifyAllKeysInPool() {
+    const msg = $("tokenVerifyMsg");
+    const apifyItems = keyPool.filter((k) => k.provider === "apify");
+    if (apifyItems.length === 0) {
+      msg.className = "hint-inline err";
+      msg.textContent = "Chưa có Apify key nào trong danh sách để kiểm tra.";
+      return;
+    }
+
+    const btn = $("verifyAllKeysBtn");
+    if (btn) btn.disabled = true;
+    msg.className = "hint-inline";
+    msg.textContent = `Đang kiểm tra ${apifyItems.length} Apify key...`;
+
+    apifyItems.forEach((k) => {
+      k.status = "checking";
+      k.statusText = "Đang kiểm tra...";
+    });
+    renderKeyPool();
+
+    let validCount = 0;
+    let totalUsed = 0;
+    let totalMax = 0;
+    let hasBudget = false;
+
+    await Promise.all(
+      apifyItems.map(async (item) => {
+        try {
+          const [me, limits] = await Promise.all([
+            window.TikTokApify.verifyApifyToken(item.token),
+            window.TikTokApify.fetchApifyLimits(item.token).catch(() => null),
+          ]);
+          item.usedUsd = limits ? limits.usedUsd : null;
+          item.maxUsd = limits ? limits.maxUsd : null;
+          item.remainingUsd = limits ? limits.remainingUsd : null;
+
+          if (limits && limits.remainingUsd !== null && limits.maxUsd !== null && limits.remainingUsd <= 0.005) {
+            item.status = "exhausted";
+            item.statusText = `Hết hạn mức (${formatUsd(limits.usedUsd)}/${formatUsd(limits.maxUsd)})`;
+          } else {
+            item.status = "ok";
+            validCount += 1;
+            const usageStr =
+              limits && limits.usedUsd !== null && limits.maxUsd !== null
+                ? `${formatUsd(limits.usedUsd)}/${formatUsd(limits.maxUsd)}`
+                : me.username || "OK";
+            item.statusText = `✓ ${usageStr}`;
+          }
+
+          if (limits && limits.usedUsd !== null && limits.maxUsd !== null) {
+            totalUsed += limits.usedUsd;
+            totalMax += limits.maxUsd;
+            hasBudget = true;
+          }
+        } catch (err) {
+          item.status = "error";
+          item.statusText = `✗ Lỗi (${err.status || "invalid"})`;
+        }
+      })
+    );
+
+    renderKeyPool();
+    if (hasBudget) {
+      renderUsageBadge({
+        usedUsd: totalUsed,
+        maxUsd: totalMax,
+        remainingUsd: Math.max(0, totalMax - totalUsed),
+        resetDateDmy: "",
+        maxMemoryGb: null,
+      });
+    }
+
+    msg.className = validCount > 0 ? "hint-inline ok" : "hint-inline err";
+    const totalNote = hasBudget ? ` · Tổng: ${formatUsd(totalUsed)} / ${formatUsd(totalMax)}` : "";
+    msg.textContent = `Đã kiểm tra ${apifyItems.length} Apify key: ${validCount} khả dụng${totalNote}`;
+    if (btn) btn.disabled = false;
+  }
+
+  async function handleImportKeysFile(file) {
+    const msg = $("tokenVerifyMsg");
+    if (!file) return;
+    if (!window.TikTokExcel || typeof window.TikTokExcel.parseKeysFromFile !== "function") {
+      msg.className = "hint-inline err";
+      msg.textContent = "Chức năng đọc file Excel chưa sẵn sàng.";
+      return;
+    }
+
+    try {
+      msg.className = "hint-inline";
+      msg.textContent = `Đang đọc file ${file.name}...`;
+      const imported = await window.TikTokExcel.parseKeysFromFile(file);
+      if (!imported || imported.length === 0) {
+        msg.className = "hint-inline err";
+        msg.textContent =
+          "Không tìm thấy key hợp lệ trong file (hãy thay các dòng mẫu xxx bằng key thật).";
+        return;
+      }
+
+      const existingSet = new Set(keyPool.map((k) => `${k.provider}::${k.token}`));
+      let added = 0;
+      for (const item of imported) {
+        const dedup = `${item.provider}::${item.token}`;
+        if (existingSet.has(dedup)) continue;
+        existingSet.add(dedup);
+        keyPool.push({
+          id: makeKeyId(),
+          provider: item.provider,
+          token: item.token,
+          label: item.label,
+          status: "ready",
+          statusText: item.provider === "scrappa" ? "Đã lưu (chờ tích hợp)" : "Sẵn sàng",
+          usedUsd: null,
+          maxUsd: null,
+          remainingUsd: null,
+        });
+        added += 1;
+      }
+
+      if (!$("tokenInput").value.trim()) {
+        const firstApify = keyPool.find((k) => k.provider === "apify");
+        if (firstApify) {
+          $("tokenInput").value = firstApify.token;
+        }
+      }
+
+      saveTokenIfAllowed();
+      renderKeyPool();
+      msg.className = "hint-inline ok";
+      msg.textContent =
+        added > 0
+          ? `✓ Đã nạp thêm ${added} key từ "${file.name}" (tổng ${keyPool.length} key trong danh sách).`
+          : `Tất cả ${imported.length} key trong "${file.name}" đã có sẵn trong danh sách.`;
+
+      if (added > 0 && keyPool.some((k) => k.provider === "apify")) {
+        verifyAllKeysInPool();
+      }
+    } catch (err) {
+      msg.className = "hint-inline err";
+      msg.textContent = `✗ Không đọc được file key: ${err.message || err}`;
+    }
+  }
+
   async function handleVerifyToken() {
     const token = $("tokenInput").value.trim();
     const msg = $("tokenVerifyMsg");
+    if (!token && keyPool.some((k) => k.provider === "apify")) {
+      return verifyAllKeysInPool();
+    }
     if (!token) {
       msg.className = "hint-inline err";
-      msg.textContent = "Vui lòng nhập APIFY_TOKEN trước.";
+      msg.textContent = "Vui lòng nhập APIFY_TOKEN hoặc nạp file Excel key trước.";
       return;
     }
     $("verifyTokenBtn").disabled = true;
@@ -1285,11 +1626,16 @@
     applyPlatformUI(savedPlatform || "tiktok", { loadDraft: true, resetActor: true });
     updateSortOptions(activePlatform);
 
+    keyPool = loadSavedKeyPool();
     const savedToken = localStorage.getItem(STORAGE_TOKEN_KEY);
     if (savedToken) {
       $("tokenInput").value = savedToken;
       refreshApifyUsage(savedToken);
+    } else if (keyPool.some((k) => k.provider === "apify")) {
+      const firstApify = keyPool.find((k) => k.provider === "apify");
+      if (firstApify) refreshApifyUsage(firstApify.token);
     }
+    renderKeyPool();
     updateTokenBadge();
 
     const savedReport = loadSavedReport();
@@ -1327,21 +1673,83 @@
 
     $("verifyTokenBtn").addEventListener("click", handleVerifyToken);
 
+    const keyPoolDialog = $("keyPoolDialog");
+    $("viewAllKeysBtn").addEventListener("click", () => keyPoolDialog.showModal());
+    $("closeKeyPoolBtn").addEventListener("click", () => keyPoolDialog.close());
+    keyPoolDialog.addEventListener("click", (e) => {
+      const rect = keyPoolDialog.getBoundingClientRect();
+      if (e.target === keyPoolDialog &&
+          (e.clientX < rect.left || e.clientX > rect.right || e.clientY < rect.top || e.clientY > rect.bottom)) {
+        keyPoolDialog.close();
+      }
+    });
+
+    const keyImportDialog = $("keyImportDialog");
+    $("openKeyImportBtn").addEventListener("click", () => {
+      $("keyImportMessage").textContent = "";
+      keyImportDialog.showModal();
+    });
+    $("closeKeyImportBtn").addEventListener("click", () => keyImportDialog.close());
+    keyImportDialog.addEventListener("click", (e) => {
+      const rect = keyImportDialog.getBoundingClientRect();
+      if (e.target === keyImportDialog &&
+          (e.clientX < rect.left || e.clientX > rect.right || e.clientY < rect.top || e.clientY > rect.bottom)) {
+        keyImportDialog.close();
+      }
+    });
+    $("chooseKeyFileBtn").addEventListener("click", () => $("tokenFileInput").click());
+
+    $("tokenFileInput").addEventListener("change", async (e) => {
+      const file = e.target.files?.[0];
+      if (!file) return;
+      keyImportDialog.close();
+      await handleImportKeysFile(file);
+      e.target.value = "";
+    });
+
+    $("downloadKeyTemplateBtn").addEventListener("click", async () => {
+      try {
+        await window.TikTokExcel.downloadKeyTemplateExcel();
+      } catch (err) {
+        const msg = $("keyImportMessage");
+        msg.textContent = err.message || String(err);
+      }
+    });
+
+    $("verifyAllKeysBtn").addEventListener("click", verifyAllKeysInPool);
+
+    $("clearKeyPoolBtn").addEventListener("click", () => {
+      keyPool = [];
+      localStorage.removeItem(STORAGE_KEY_POOL);
+      renderKeyPool();
+      const msg = $("tokenVerifyMsg");
+      msg.className = "hint-inline";
+      msg.textContent = "Đã xóa danh sách key đã nạp.";
+    });
+
     $("usageBadge").addEventListener("click", async () => {
       const el = $("usageBadge");
       const prev = el.textContent;
       el.textContent = "⏳ Đang cập nhật...";
-      const info = await refreshApifyUsage();
+      if (keyPool.filter((k) => k.provider === "apify").length > 1) {
+        await verifyAllKeysInPool();
+        return;
+      }
+      const apifyList = getApifyTokensForRun();
+      const info = await refreshApifyUsage(apifyList[0]?.token || "");
       if (!info) el.textContent = prev;
     });
 
     $("clearTokenBtn").addEventListener("click", () => {
       $("tokenInput").value = "";
+      keyPool = [];
       localStorage.removeItem(STORAGE_TOKEN_KEY);
+      localStorage.removeItem(STORAGE_KEY_POOL);
+      renderKeyPool();
       updateTokenBadge();
       const msg = $("tokenVerifyMsg");
       msg.className = "hint-inline";
-      msg.textContent = "Đã xóa token khỏi trình duyệt.";
+      msg.textContent = "Đã xóa token và danh sách key khỏi trình duyệt.";
     });
 
     $("channelsInput").addEventListener("input", updateChannelCount);
