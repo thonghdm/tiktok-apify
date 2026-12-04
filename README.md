@@ -1,47 +1,27 @@
-# TikTok Channel Interaction Tracker
+# TikTok & Facebook Interaction Tracker (GitHub Pages — Static Edition)
 
-Local Web App kiểm tra tương tác bài đăng (Views, Likes, Comments, Shares, Saves) của nhiều kênh TikTok trong khoảng thời gian chỉ định qua Apify (`clockworks/tiktok-scraper`) và xuất báo cáo ra file Excel (`.xlsx`).
+Phiên bản **100% HTML / CSS / JavaScript thuần**, chạy trực tiếp trên **GitHub Pages** hoàn toàn miễn phí — không cần backend server.
 
-## Tính năng chính
+* **Live URL (sau khi bật GitHub Pages):** https://thonghdm.github.io/tiktok-apify/
+* **Nhánh Python FastAPI local:** xem nhánh `main`.
 
-- Nhập hàng loạt kênh TikTok (`@username`, `username`, hoặc link `tiktok.com/@username`), hỗ trợ nhập từ file `.txt` / `.csv` và tự động lọc trùng.
-- Chọn khoảng ngày đăng bài (`7 ngày`, `2 tuần`, `4 tuần`, `30 ngày`, `Tháng này`, hoặc chọn `Từ ngày` → `Đến ngày`).
-- Chạy kiểm tra song song (`1–5` luồng) kèm thanh tiến trình, nhật ký realtime, nút dừng giữa chừng và cô lập lỗi theo từng kênh.
-- Xem trực tiếp bảng **Tổng hợp theo kênh** & **Chi tiết từng Post** (tìm kiếm, lọc theo kênh, sắp xếp).
-- Xuất báo cáo **Excel (`.xlsx`)** 1 click gồm 2 sheet:
-  - `Tong Hop Kenh`: thống kê theo kênh + dòng `TỔNG CỘNG` có công thức Excel (`SUM`, `MAX`).
-  - `Chi Tiet Posts`: danh sách chi tiết từng video kèm ngày đăng, thời điểm kiểm tra, tương tác và link TikTok.
+## Tính năng
 
-## Cài đặt & Chạy
+- Hỗ trợ **3 chế độ nền tảng** chung 1 `APIFY_TOKEN`:
+  - **TikTok** (`clockworks/tiktok-scraper`): nhập `@username`, `username`, hoặc link `tiktok.com/@username`.
+  - **Facebook Posts** (`apify/facebook-posts-scraper`): nhập link Fanpage/Profile công khai (vd: `https://www.facebook.com/huiyitea.t001`, `profile.php?id=...`, hoặc username).
+  - **Facebook Reels** (`apify/facebook-reels-scraper`): tự trỏ sang tab `/reels/` của Fanpage công khai để lấy Views, Likes, Comments, Shares.
+- Hỗ trợ nhập từ file `.txt` / `.csv`, tự lọc trùng và lưu nháp riêng theo từng nền tảng.
+- Chọn khoảng thời gian đăng bài theo định dạng **`dd/mm/yyyy`** (`7 ngày`, `2 tuần`, `4 tuần`, `30 ngày`, `Tháng này`, gõ tay hoặc chọn lịch).
+- Gọi trực tiếp **Apify REST API v2** từ trình duyệt: hỗ trợ **gom nhiều kênh/run (batch 1–10)** để tiết kiệm chi phí & RAM, chạy song song `1–5` luồng, **tự động thử lại (retry + backoff)** khi gặp lỗi mạng / giới hạn RAM / `429`, nút **Chạy lại kênh lỗi**, tự lưu kết quả tạm và cảnh báo khi đóng tab giữa chừng.
+- **Bảo mật token:** `APIFY_TOKEN` do người dùng tự nhập (có nút mở thẳng trang lấy key trên Apify Console), chỉ lưu cục bộ trên `localStorage` của trình duyệt (tùy chọn) và gửi trực tiếp tới `https://api.apify.com` — không đi qua server trung gian nào.
+- Xuất báo cáo **Excel (`.xlsx`)** ngay trên trình duyệt bằng **ExcelJS** gồm 2 sheet:
+  - `Tong Hop Kenh`: thống kê từng kênh/Page + dòng `TỔNG CỘNG` dùng công thức Excel (`SUM`, `MAX`, `IF`).
+  - `Chi Tiet Posts`: danh sách chi tiết bài đăng kèm ngày đăng (`dd/mm/yyyy`), thời điểm kiểm tra, Views / Likes / Comments / Shares / Saves / Tổng tương tác và link gốc.
 
-```bash
-python -m venv .venv
-.venv\Scripts\pip install -r requirements.txt
-cp .env.example .env
-# Điền APIFY_TOKEN vào file .env
-.venv\Scripts\python web_app.py
-```
+## Cách bật GitHub Pages (1 lần duy nhất)
 
-Sau đó mở trình duyệt tại **http://127.0.0.1:8000**.
-
-## Cấu trúc thư mục
-
-```text
-web_app.py                    # FastAPI server
-web/
-  index.html                  # Giao diện chính
-  styles.css                  # Styling
-  app.js                      # Logic frontend & polling realtime
-tiktok_apify/
-  channel_audit.py            # Cào nhiều kênh, lọc ngày, tổng hợp KPI
-  excel_report.py             # Tạo báo cáo .xlsx (openpyxl)
-  mapping.py                  # Chuẩn hóa dữ liệu trả về từ Apify
-tests/
-  test_channel_audit.py       # Unit tests
-```
-
-## Chạy test
-
-```bash
-.venv\Scripts\python -m unittest discover -s tests -v
-```
+1. Vào repo trên GitHub: **Settings → Pages**.
+2. Ở mục **Build and deployment → Source**, chọn **Deploy from a branch**.
+3. Chọn Branch **`gh-pages`** và thư mục **`/ (root)`** → bấm **Save**.
+4. Chờ ~30–60 giây rồi truy cập **https://thonghdm.github.io/tiktok-apify/**.
