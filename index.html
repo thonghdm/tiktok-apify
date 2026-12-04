@@ -542,10 +542,12 @@
     </div>
     <dialog id="keyPoolDialog" class="key-import-dialog key-pool-dialog" aria-labelledby="keyPoolDialogTitle" aria-describedby="keyPoolDialogDescription">
       <div class="key-import-header">
-        <h2 id="keyPoolDialogTitle">Tất cả API key</h2>
+        <div>
+          <h2 id="keyPoolDialogTitle">Danh sách API key</h2>
+          <p id="keyPoolDialogDescription">Quản lý key và theo dõi hạn mức sử dụng.</p>
+        </div>
         <button id="closeKeyPoolBtn" type="button" class="btn btn-ghost btn-sm" aria-label="Đóng danh sách key">✕</button>
       </div>
-      <p id="keyPoolDialogDescription">Apify tự chuyển key khi hết hạn mức. Key Scrappa hiện chỉ được lưu, chưa hỗ trợ lấy dữ liệu.</p>
       <div class="key-pool-dialog-toolbar">
         <span id="keyPoolDialogSummary" class="key-pool-summary" role="status"></span>
         <div class="key-pool-actions">
@@ -553,8 +555,12 @@
           <button id="clearKeyPoolBtn" type="button" class="btn btn-ghost btn-sm">Xóa danh sách</button>
         </div>
       </div>
-      <div id="keyPoolList" class="key-pool-list">
+      <div id="keyPoolList" class="key-pool-list" role="region" aria-label="Danh sách key và trạng thái" tabindex="0">
         <ul id="keyPoolRows" class="key-pool-rows"></ul>
+      </div>
+      <div class="key-pool-dialog-footer">
+        <span><span class="key-pool-dot"></span>Apify tự chuyển key khi hết hạn mức</span>
+        <span>Scrappa chưa hỗ trợ lấy dữ liệu</span>
       </div>
     </dialog>
     <dialog id="keyImportDialog" class="key-import-dialog" aria-labelledby="keyImportTitle" aria-describedby="keyImportDescription">
