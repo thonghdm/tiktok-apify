@@ -502,12 +502,16 @@
               token: tk,
               provider: "apify",
               label: String(entry.label || "").trim(),
+              exhausted: entry.exhausted === true || entry.status === "exhausted" ||
+                (Number.isFinite(entry.remainingUsd) && entry.remainingUsd <= 0.005),
+              invalid: entry.invalid === true || entry.status === "error",
+              unverified: ["ready", "checking", "unknown"].includes(entry.status),
             });
           }
         }
       }
     }
-    if (rawList.length === 0 && token) {
+    if (!Array.isArray(tokens) && rawList.length === 0 && token) {
       const tk = String(token).trim();
       if (tk) rawList.push({ token: tk, provider: "apify", label: "" });
     }
@@ -523,7 +527,9 @@
         token: item.token,
         provider: "apify",
         label: item.label || `Apify #${entries.length + 1}`,
-        exhausted: false,
+        exhausted: item.exhausted === true,
+        invalid: item.invalid === true,
+        unverified: item.unverified === true,
         exhaustedReason: "",
       });
     }
@@ -531,7 +537,7 @@
     return {
       entries,
       getActive() {
-        return entries.find((e) => !e.exhausted) || null;
+        return entries.find((e) => !e.exhausted && !e.invalid && !e.unverified) || null;
       },
       markExhausted(tk, reason) {
         const entry = entries.find((e) => e.token === tk);
@@ -542,7 +548,7 @@
         return this.getActive();
       },
       remainingCount() {
-        return entries.filter((e) => !e.exhausted).length;
+        return entries.filter((e) => !e.exhausted && !e.invalid && !e.unverified).length;
       },
     };
   }
@@ -932,6 +938,7 @@
     memoryMbytes,
     signal,
     onPollRetry,
+    onRunUpdate,
   }) {
     const runInput = buildRunInput({ platform, batchChannels, startDate, maxPosts });
 
@@ -942,6 +949,7 @@
 
     let runId = null;
     let runFinished = false;
+    let lastRun = null;
 
     try {
       const startRes = await apifyFetch(
@@ -957,6 +965,8 @@
 
       let run = startRes.data || startRes;
       runId = run.id;
+      lastRun = run;
+      if (onRunUpdate) onRunUpdate(run);
       const deadline = Date.now() + timeoutSecs * 1000 + 20000;
       let pollConsecutiveErrors = 0;
 
@@ -977,6 +987,8 @@
             { signal }
           );
           run = pollRes.data || pollRes;
+          lastRun = run;
+          if (onRunUpdate) onRunUpdate(run);
           pollConsecutiveErrors = 0;
         } catch (pollErr) {
           if (pollErr && pollErr.name === "AbortError") throw pollErr;
@@ -1005,6 +1017,7 @@
     } catch (err) {
       if (runId && !runFinished) {
         await abortRunBestEffort(runId, token);
+        if (onRunUpdate && lastRun) onRunUpdate({ ...lastRun, status: "UNKNOWN" });
       }
       throw err;
     }
@@ -1025,6 +1038,7 @@
     signal,
     onRetry,
     onTokenSwitch,
+    onRunUpdate,
     onUnmatched,
   }) {
     const cfg = getPlatformConfig(platform);
@@ -1067,6 +1081,9 @@
             timeoutSecs: effectiveTimeout,
             memoryMbytes,
             signal,
+            onRunUpdate: (run) => {
+              if (onRunUpdate) onRunUpdate(run, activeEntry);
+            },
             onPollRetry: (pollTry, waitMs, reason) => {
               if (onRetry) {
                 onRetry({
@@ -1254,6 +1271,7 @@
     const workersCount = Math.max(1, Math.min(concurrency, 5, batches.length || 1));
     const channelSummaries = [];
     const allPosts = [];
+    const actorRuns = new Map();
     let completed = 0;
 
     async function worker() {
@@ -1282,6 +1300,17 @@
             memoryMbytes,
             maxRetries,
             signal,
+            onRunUpdate: (run, entry) => {
+              if (!run.id) return;
+              const info = {
+                id: run.id,
+                source_key: entry.label,
+                status: run.status,
+                cost_usd: Number.isFinite(run.usageTotalUsd) ? run.usageTotalUsd : null,
+              };
+              actorRuns.set(run.id, info);
+              if (onProgress) onProgress({ type: "run_usage", run: info, platform });
+            },
             onRetry: (info) => {
               if (onProgress) {
                 onProgress(Object.assign({ type: "retry", platform }, info));
@@ -1355,6 +1384,7 @@
       completed_channels: completed,
       channel_summaries: channelSummaries,
       posts: allPosts,
+      actor_runs: Array.from(actorRuns.values()),
       totals: computeTotals(channelSummaries, allPosts, platform),
     };
   }

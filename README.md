@@ -1,27 +1,227 @@
-# TikTok & Facebook Interaction Tracker (GitHub Pages — Static Edition)
+# TikTok & Facebook Interaction Tracker
 
-Phiên bản **100% HTML / CSS / JavaScript thuần**, chạy trực tiếp trên **GitHub Pages** hoàn toàn miễn phí — không cần backend server.
+Ứng dụng web thu thập, tổng hợp và xuất báo cáo chỉ số tương tác từ TikTok, Facebook Posts và Facebook Reels thông qua Apify.
 
-* **Live URL (sau khi bật GitHub Pages):** https://thonghdm.github.io/tiktok-apify/
-* **Nhánh Python FastAPI local:** xem nhánh `main`.
+Ứng dụng chạy trên trình duyệt, không cần backend riêng, database hoặc bước build. Việc chạy Actor và lưu trữ dữ liệu trên Apify vẫn sử dụng hạn mức của tài khoản Apify.
 
-## Tính năng
+**Công nghệ:** HTML · CSS · JavaScript thuần · Apify REST API v2 · ExcelJS 4.4.0.
 
-- Hỗ trợ **3 chế độ nền tảng** chung 1 `APIFY_TOKEN`:
-  - **TikTok** (`clockworks/tiktok-scraper`): nhập `@username`, `username`, hoặc link `tiktok.com/@username`.
-  - **Facebook Posts** (`apify/facebook-posts-scraper`): nhập link Fanpage/Profile công khai (vd: `https://www.facebook.com/huiyitea.t001`, `profile.php?id=...`, hoặc username).
-  - **Facebook Reels** (`apify/facebook-reels-scraper`): tự trỏ sang tab `/reels/` của Fanpage công khai để lấy Views, Likes, Comments, Shares.
-- Hỗ trợ nhập từ file `.txt` / `.csv`, tự lọc trùng và lưu nháp riêng theo từng nền tảng.
-- Chọn khoảng thời gian đăng bài theo định dạng **`dd/mm/yyyy`** (`7 ngày`, `2 tuần`, `4 tuần`, `30 ngày`, `Tháng này`, gõ tay hoặc chọn lịch).
-- Gọi trực tiếp **Apify REST API v2** từ trình duyệt: hỗ trợ **gom nhiều kênh/run (batch 1–10)** để tiết kiệm chi phí & RAM, chạy song song `1–5` luồng, **tự động thử lại (retry + backoff)** khi gặp lỗi mạng / giới hạn RAM / `429`, nút **Chạy lại kênh lỗi**, tự lưu kết quả tạm và cảnh báo khi đóng tab giữa chừng.
-- **Bảo mật token:** `APIFY_TOKEN` do người dùng tự nhập (có nút mở thẳng trang lấy key trên Apify Console), chỉ lưu cục bộ trên `localStorage` của trình duyệt (tùy chọn) và gửi trực tiếp tới `https://api.apify.com` — không đi qua server trung gian nào.
-- Xuất báo cáo **Excel (`.xlsx`)** ngay trên trình duyệt bằng **ExcelJS** gồm 2 sheet:
-  - `Tong Hop Kenh`: thống kê từng kênh/Page + dòng `TỔNG CỘNG` dùng công thức Excel (`SUM`, `MAX`, `IF`).
-  - `Chi Tiet Posts`: danh sách chi tiết bài đăng kèm ngày đăng (`dd/mm/yyyy`), thời điểm kiểm tra, Views / Likes / Comments / Shares / Saves / Tổng tương tác và link gốc.
+## Nền tảng hỗ trợ
 
-## Cách bật GitHub Pages (1 lần duy nhất)
+| Chế độ | Actor mặc định | Dữ liệu đầu vào |
+| --- | --- | --- |
+| TikTok | `clockworks/tiktok-scraper` | `@username`, username hoặc URL kênh |
+| Facebook Posts | `apify/facebook-posts-scraper` | URL hoặc username của Fanpage/Profile công khai |
+| Facebook Reels | `apify/facebook-reels-scraper` | URL hoặc username của Fanpage/Profile công khai; tự chuyển sang đường dẫn Reels |
 
-1. Vào repo trên GitHub: **Settings → Pages**.
-2. Ở mục **Build and deployment → Source**, chọn **Deploy from a branch**.
-3. Chọn Branch **`gh-pages`** và thư mục **`/ (root)`** → bấm **Save**.
-4. Chờ ~30–60 giây rồi truy cập **https://thonghdm.github.io/tiktok-apify/**.
+Có thể thay Actor ID trong **Tùy chọn nâng cao**. Actor thay thế cần có cấu trúc đầu vào và đầu ra tương thích với bộ xử lý hiện tại.
+
+## Tính năng chính
+
+- Nhập kênh trực tiếp hoặc từ file `.txt` / `.csv`, tự lọc trùng và lưu nháp theo nền tảng.
+- Chọn khoảng ngày đăng bài, số bài tối đa, số kênh mỗi Actor run và số luồng song song.
+- Nhập nhiều API key từ file, kiểm tra tính hợp lệ và hạn mức trước khi chạy.
+- Loại key cạn, key lỗi hoặc chưa xác định được số dư khỏi danh sách dùng để quét.
+- Tự chuyển token khi gặp lỗi API được nhận diện là hết quota hoặc token không hợp lệ.
+- Theo dõi tiến độ, nhật ký, trạng thái từng kênh; dừng hoặc chạy lại các kênh lỗi.
+- Lọc, tìm kiếm, sắp xếp kết quả và xuất báo cáo Excel.
+- Lưu báo cáo gần nhất trên trình duyệt để khôi phục kết quả đã hoàn tất khi tải lại trang.
+
+## Bắt đầu nhanh
+
+### Yêu cầu
+
+- Trình duyệt có hỗ trợ JavaScript và kết nối Internet.
+- API token Apify hợp lệ, có quyền chạy Actor đã chọn và còn hạn mức.
+- Python 3 để chạy HTTP server local theo hướng dẫn bên dưới.
+- Node.js 22 trở lên nếu cần chạy kiểm thử; không bắt buộc để sử dụng giao diện.
+
+### Chạy local
+
+Mở terminal tại thư mục dự án:
+
+```sh
+python -m http.server 8080 --bind 127.0.0.1
+```
+
+Truy cập **[http://localhost:8080/](http://localhost:8080/)**. Dừng server bằng `Ctrl+C`.
+
+Không cần `npm install`, môi trường Python ảo hoặc cấu hình `.env` cho phiên bản web. Token được nhập từ giao diện; ExcelJS được tải từ CDN khi mở trang.
+
+### Quét dữ liệu
+
+1. Nhập token hoặc chọn **Nhập Excel Key** để nạp file key.
+2. Chọn **TikTok**, **Facebook Posts** hoặc **Facebook Reels**.
+3. Điền danh sách kênh, mỗi dòng một kênh. Ví dụ với Facebook:
+
+   ```text
+   https://www.facebook.com/cnn
+   https://www.facebook.com/espn
+   https://www.facebook.com/nasa
+   ```
+
+4. Chọn ngày bắt đầu và kết thúc theo định dạng `dd/mm/yyyy`.
+5. Thiết lập số bài, số kênh mỗi run và số luồng. Có thể bắt đầu với 1 kênh, 1–5 bài và 1 luồng để kiểm tra cấu hình.
+6. Bấm **Bắt đầu kiểm tra**. Ứng dụng chờ kiểm tra key và số dư trước khi khởi chạy Actor.
+7. Khi hoàn tất, chọn **Tải báo cáo Excel (.xlsx)**. Nếu có kênh lỗi, có thể dùng **Chạy lại kênh lỗi**.
+
+## Nhập và quản lý API key
+
+### File mẫu
+
+Chọn **Nhập Excel Key → Tải file mẫu**, điền token thật rồi chọn **Chọn file để nhập**.
+
+| Cột | Nội dung |
+| --- | --- |
+| `provider` | Chọn `apify` hoặc `scrappa` từ danh sách thả xuống trong file mẫu |
+| `token` | API key của nhà cung cấp tương ứng |
+| `ghi_chu` | Tên dễ nhận biết cho key; không bắt buộc |
+
+Dropdown `provider` chặn giá trị ngoài danh sách trong Excel. Thay token mẫu bằng token thật và xóa các dòng không sử dụng trước khi nhập.
+
+Giao diện hỗ trợ file key `.xlsx`, `.csv`, `.txt` và `.env`. Với CSV, nên dùng cùng cấu trúc cột như file Excel mẫu. Ví dụ minh họa, không chứa token dùng được:
+
+```csv
+provider,token,ghi_chu
+apify,<TOKEN_CHINH>,Tài khoản chính
+apify,<TOKEN_DU_PHONG>,Tài khoản dự phòng
+```
+
+**Scrappa hiện chỉ được nhập và lưu trong danh sách, chưa được dùng để thu thập dữ liệu.**
+
+### Upload thay thế dữ liệu cũ
+
+Mỗi file key mới hợp lệ sẽ **thay toàn bộ danh sách key hiện tại**, không cộng dồn:
+
+- Token đang chọn được đổi thành Apify key đầu tiên trong file mới; nếu không có Apify key thì ô token được xóa.
+- Số dư cũ được xóa khỏi giao diện và danh sách mới được kiểm tra lại.
+- Key trùng trong file được loại bỏ; dữ liệu đã lưu được cập nhật theo tùy chọn lưu token.
+- Kết quả kiểm tra bất đồng bộ của file cũ không ghi đè file mới.
+
+File không đọc được hoặc không có key hợp lệ sẽ báo lỗi và giữ danh sách hiện tại.
+
+Quy tắc thay thế áp dụng cho **file API key**. File danh sách kênh `.txt` / `.csv` vẫn bổ sung vào danh sách hiện có và lọc trùng. Upload key không xóa báo cáo quét trước đó.
+
+### Kiểm tra số dư
+
+**Xem tất cả key** mở popup hiển thị tên, token đã che một phần, trạng thái và mức sử dụng. Bấm **Kiểm tra tất cả key** hoặc thanh số dư để cập nhật lại.
+
+| Trạng thái | Cách xử lý |
+| --- | --- |
+| Còn hạn mức | Được đưa vào danh sách key có thể chạy |
+| Hết hạn mức | Không được chọn cho lượt quét mới |
+| Token lỗi | Không được chọn cho lượt quét mới |
+| Chưa xác định số dư | Không coi là khả dụng; cần kiểm tra lại |
+| Đang đọc file/kiểm tra | Nút bắt đầu bị khóa cho đến khi hoàn tất |
+
+Phần tổng phân biệt **Còn khả dụng** và **Đã dùng tất cả**. Số dư khả dụng cộng riêng phần còn dùng được của từng key, không bù trừ khoản vượt hạn mức.
+
+Ví dụ: tài khoản A đã dùng `$7 / $5`, tài khoản B đã dùng `$0 / $5`. Số dư còn dùng được là **$5**, không phải `$10 − $7 = $3`.
+
+Quota thuộc **tài khoản Apify**, không phải mỗi chuỗi token có ngân sách độc lập. Nên dùng một token cho mỗi tài khoản: phần tổng hiện cộng theo key và có thể đếm lặp nếu nhiều token thuộc cùng tài khoản. Tham khảo [API tokens](https://docs.apify.com/integrations/api) và [giới hạn tài khoản](https://docs.apify.com/api/v2/users-me-limits-put).
+
+### Tự chuyển token
+
+Khi gặp lỗi API được nhận diện là hết quota hoặc token không hợp lệ, hệ thống thử lại **batch hiện tại** bằng key tiếp theo. Các batch đã hoàn tất vẫn được giữ trong cùng báo cáo; tiến độ không bắt đầu lại từ 0.
+
+Chuyển token không di chuyển một Actor đang chạy sang tài khoản khác và không bảo đảm tiếp tục đúng tại bài viết đang xử lý dở của Actor đó.
+
+## Cấu hình lượt quét
+
+| Thiết lập | Phạm vi | Mặc định |
+| --- | --- | --- |
+| Danh sách kênh | Tối đa 100 kênh/page mỗi lượt | — |
+| Số bài tối đa / kênh | 1–200 | 50 |
+| Gom kênh / Run | 1–10 | 5 |
+| Luồng song song | 1–5 | 2 |
+| Giới hạn RAM / Run | Mặc định Actor, 1024, 2048 hoặc 4096 MB | Mặc định Actor |
+
+Số bài là giới hạn yêu cầu gửi cho Actor, không bảo đảm mỗi kênh có đủ bài trong khoảng ngày đã chọn. Cảnh báo **Chạm trần** cho biết có thể còn bài chưa được lấy.
+
+Gom nhiều kênh giúp giảm số lượt khởi chạy Actor. Các luồng dùng chung token pool và có thể sử dụng cùng một key; ứng dụng không tự chia đều công việc cho các tài khoản.
+
+Ứng dụng thử lại lỗi tạm thời như lỗi mạng, HTTP `429`, `5xx` và một số giới hạn RAM/concurrency. Run kết thúc với `FAILED`, `TIMED-OUT` hoặc `ABORTED` không được tự khởi chạy lại toàn bộ; dùng chức năng chạy lại kênh lỗi để chủ động xử lý.
+
+## Báo cáo và chi phí
+
+### Báo cáo Excel
+
+| Sheet | Nội dung |
+| --- | --- |
+| `Tong Hop Kenh` | Trạng thái, số bài, tổng chỉ số tương tác, số liệu trung bình, bài nổi bật và dòng tổng hợp |
+| `Chi Tiet Posts` | Kênh/page, ngày đăng, thời điểm kiểm tra, nội dung, chỉ số từng bài và liên kết gốc |
+
+TikTok hỗ trợ Views, Likes, Comments, Shares và Saves theo dữ liệu Actor trả về. Facebook không công khai Saves; bài ảnh/chữ có thể không có Views. Ô thiếu dữ liệu không nên được hiểu là chắc chắn có giá trị bằng 0.
+
+Ngày đăng dùng định dạng `dd/mm/yyyy`. Thời điểm kiểm tra là thời điểm lấy số liệu; các chỉ số có thể thay đổi giữa hai lượt quét.
+
+### Chi phí Apify
+
+Chi phí lượt quét được tổng hợp theo **Actor run ID** trên tất cả key đã sử dụng, bao gồm run ở token dự phòng. Cập nhật cùng một run không làm chi phí bị cộng lặp. Khi chạy lại kênh lỗi, log chỉ tính các run mới của lần chạy lại.
+
+Chi phí hiển thị là **tạm tính theo dữ liệu run**, chưa gồm phí lưu trữ và các khoản chưa được Apify cập nhật. Nếu run chưa trả số liệu đầy đủ, ứng dụng ghi rõ đang chờ cập nhật, không kết luận chi phí bằng 0.
+
+Ứng dụng chưa đặt trần chi phí cho từng Actor run. Hạn mức có thể cập nhật trễ, đặc biệt khi nhiều run khởi chạy đồng thời. Đối chiếu chi phí và quota cuối cùng trong Apify Console.
+
+## Lưu trữ và API token
+
+Trình duyệt gửi token trực tiếp đến `https://api.apify.com`; dự án không có backend trung gian tiếp nhận token.
+
+- Bật **Lưu token trên trình duyệt này** để lưu token và danh sách key vào `localStorage`. Ứng dụng không mã hóa dữ liệu lưu tại đây.
+- Tắt tùy chọn để xóa thông tin token đã lưu; token đang nhập vẫn tồn tại trong phiên.
+- Kênh nháp, nền tảng đã chọn và báo cáo gần nhất được lưu cục bộ. Lịch sử đầy đủ của các lượt chỉ tồn tại trong phiên.
+- Tải lại trang khôi phục kết quả đã lưu nhưng không tự nối lại Actor đang chạy hoặc lấy lại dữ liệu từng phần từ run đã lỗi.
+- Frontend không tự đọc `.env`. Không commit hoặc đưa file chứa token thật lên hosting.
+- Chỉ thu thập dữ liệu công khai mà bạn có quyền truy cập và sử dụng.
+
+## Kiểm thử
+
+Chạy từ thư mục dự án:
+
+```sh
+node --test
+```
+
+| Bộ test | Phạm vi |
+| --- | --- |
+| `key-import-replace.test.cjs` | Upload thay thế, lưu token, xử lý upload chồng nhau, chờ kiểm tra key và log chi phí |
+| `token-pool.test.cjs` | Loại key không khả dụng, chuyển token giữa lượt quét, bảo toàn dữ liệu A/B, không trùng bài, lọc token mẫu |
+| `usage-summary.test.cjs` | Cộng số dư khả dụng và xử lý tài khoản vượt quota hoặc chưa có dữ liệu số dư |
+
+Test dùng dữ liệu và phản hồi API giả lập, không gọi Apify và không tiêu hao quota thật. Chúng không thay thế kiểm thử giao diện hoặc xác nhận mọi tình huống với Actor thực tế.
+
+## Triển khai GitHub Pages
+
+1. Đưa phiên bản web lên repository GitHub.
+2. Vào **Settings → Pages → Build and deployment**.
+3. Chọn **Deploy from a branch**, nhánh chứa phiên bản muốn xuất bản và thư mục **`/ (root)`**.
+4. Lưu cấu hình và mở URL GitHub Pages cung cấp sau khi triển khai hoàn tất.
+
+Giữ `index.html`, `styles.css`, `app.js`, `apify-client.js`, `excel-export.js` và `.nojekyll` tại thư mục xuất bản. Không cần build hoặc cài package để triển khai.
+
+Xem [hướng dẫn cấu hình nguồn xuất bản của GitHub Pages](https://docs.github.com/en/pages/getting-started-with-github-pages/configuring-a-publishing-source-for-your-github-pages-site). Hosting tĩnh không thay thế chi phí sử dụng Apify.
+
+## Cấu trúc dự án
+
+```text
+.
+├── index.html            # Cấu trúc giao diện và các popup
+├── styles.css            # Giao diện và responsive layout
+├── app.js                # Trạng thái, nhập file, điều khiển lượt quét
+├── apify-client.js       # REST client, adapter nền tảng, retry, token pool
+├── excel-export.js       # Xuất báo cáo, đọc file key, tạo file mẫu
+├── tests/                # Kiểm thử tự động, không gọi API thật
+├── .nojekyll             # Phục vụ file tĩnh trên GitHub Pages
+└── README.md
+```
+
+## Xử lý sự cố
+
+| Hiện tượng | Kiểm tra |
+| --- | --- |
+| Không có key khả dụng | Token, hạn mức, kết nối mạng và kết quả kiểm tra số dư |
+| Không có bài trong kết quả | Trang có công khai không, khoảng ngày, số bài tối đa và trạng thái Actor |
+| Lỗi RAM hoặc quá nhiều run đồng thời | Giảm số luồng; kiểm tra giới hạn tài khoản và RAM Actor |
+| Excel không đọc/xuất được | Kết nối CDN ExcelJS; dùng `.xlsx` thay vì `.xls` cũ |
+| Chi phí/số dư chưa cập nhật | Kiểm tra lại sau khi Apify cập nhật; đối chiếu run trong Apify Console |
+| Giao diện có kết quả phiên trước | Báo cáo gần nhất được khôi phục tự động; upload key chỉ thay danh sách key |

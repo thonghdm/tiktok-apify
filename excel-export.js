@@ -439,7 +439,8 @@
   function isPlaceholderToken(tk) {
     const s = String(tk || "").trim();
     if (!s || s.length < 8) return true;
-    if (/^(apify_api_x+|scrappa_x+|your_|example|demo|placeholder)/i.test(s)) return true;
+    if (/^(?:apify_api_|scrappa_)([xy])\1+$/i.test(s)) return true;
+    if (/^(your_|example|demo|placeholder)/i.test(s)) return true;
     if (/x{6,}/i.test(s)) return true;
     return false;
   }
