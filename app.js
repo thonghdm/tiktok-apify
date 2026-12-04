@@ -16,6 +16,7 @@
   let currentReport = null;
   let postsVisibleLimit = POSTS_PAGE_SIZE;
   let keyPool = [];
+  let keyImportVersion = 0;
   const sessionReports = [];
 
   const fmt = (n) => (n === null || n === undefined || n === "" ? "—" : Number(n).toLocaleString("en-US"));
@@ -353,15 +354,72 @@
     return `$${n.toFixed(2)}`;
   }
 
+  function summarizeKeyPoolUsage(items) {
+    let usedUsd = 0;
+    let maxUsd = 0;
+    let remainingUsd = 0;
+    let availableMaxUsd = 0;
+    let availableKeys = 0;
+    let unknownKeys = 0;
+    let knownKeys = 0;
+    const seen = new Set();
+    for (const item of items) {
+      if (item.provider !== "apify" || seen.has(item.token)) continue;
+      seen.add(item.token);
+      if (!Number.isFinite(item.usedUsd) || !Number.isFinite(item.maxUsd) || item.status === "error") {
+        unknownKeys += 1;
+        continue;
+      }
+      knownKeys += 1;
+      usedUsd += item.usedUsd;
+      maxUsd += item.maxUsd;
+      // Each key has an independent quota. An overage must not reduce another key's balance.
+      const balance = Math.max(0, item.maxUsd - item.usedUsd);
+      if (item.status === "ok" && balance > 0.005) {
+        remainingUsd += balance;
+        availableMaxUsd += item.maxUsd;
+        availableKeys += 1;
+      }
+    }
+    return {
+      isPool: true,
+      usedUsd: knownKeys ? usedUsd : null,
+      maxUsd: knownKeys ? maxUsd : null,
+      remainingUsd,
+      availableMaxUsd,
+      availableKeys,
+      unknownKeys,
+      resetDateDmy: "",
+      maxMemoryGb: null,
+    };
+  }
+
   function renderUsageBadge(limitsInfo) {
     const el = $("usageBadge");
     if (!el) return;
-    if (!limitsInfo || (limitsInfo.usedUsd === null && limitsInfo.maxUsd === null)) {
+    if (!limitsInfo || (!limitsInfo.isPool && limitsInfo.usedUsd === null && limitsInfo.maxUsd === null)) {
       el.classList.add("hidden");
       return;
     }
 
     const { usedUsd, maxUsd, remainingUsd, resetDateDmy, maxMemoryGb } = limitsInfo;
+    if (limitsInfo.isPool) {
+      let levelClass = "badge-ok";
+      if (limitsInfo.availableKeys === 0) levelClass = limitsInfo.unknownKeys ? "badge-warn" : "badge-err";
+      else if (remainingUsd / limitsInfo.availableMaxUsd <= 0.1) levelClass = "badge-err";
+      else if (remainingUsd / limitsInfo.availableMaxUsd <= 0.3 || limitsInfo.unknownKeys) levelClass = "badge-warn";
+      el.className = `badge ${levelClass} badge-clickable`;
+      const prefix = limitsInfo.unknownKeys ? "Đã xác nhận còn" : "Còn khả dụng";
+      el.textContent = `💰 ${prefix} ${formatUsd(remainingUsd)} · ${limitsInfo.availableKeys} key`;
+      const tips = [];
+      if (usedUsd !== null && maxUsd !== null) tips.push(`Đã dùng tất cả: ${formatUsd(usedUsd)} / ${formatUsd(maxUsd)}`);
+      tips.push("Số dư khả dụng cộng riêng từng key, không bù trừ khoản vượt hạn mức");
+      if (limitsInfo.unknownKeys) tips.push(`${limitsInfo.unknownKeys} key chưa xác định số dư`);
+      tips.push("Bấm để làm mới");
+      el.title = tips.join(" · ");
+      el.classList.remove("hidden");
+      return;
+    }
     let levelClass = "badge-ok";
     if (usedUsd !== null && maxUsd !== null && maxUsd > 0) {
       const ratio = usedUsd / maxUsd;
@@ -386,13 +444,41 @@
   }
 
   async function refreshApifyUsage(token) {
+    const poolAtStart = keyPool;
     const tk = String(token || $("tokenInput").value || "").trim();
     if (!tk || !window.TikTokApify || typeof window.TikTokApify.fetchApifyLimits !== "function") {
       return null;
     }
     try {
       const info = await window.TikTokApify.fetchApifyLimits(tk);
-      renderUsageBadge(info);
+      if (keyPool !== poolAtStart) return info;
+      const apifyItems = keyPool.filter((item) => item.provider === "apify");
+      if (apifyItems.length > 0) {
+        await Promise.all(apifyItems.map(async (item) => {
+          try {
+            const limits = item.token === tk ? info : await window.TikTokApify.fetchApifyLimits(item.token);
+            item.usedUsd = limits.usedUsd;
+            item.maxUsd = limits.maxUsd;
+            item.remainingUsd = limits.remainingUsd;
+            if (limits.remainingUsd !== null && limits.maxUsd !== null) {
+              item.status = limits.remainingUsd <= 0.005 ? "exhausted" : "ok";
+              item.statusText = item.status === "exhausted"
+                ? `Hết hạn mức (${formatUsd(limits.usedUsd)}/${formatUsd(limits.maxUsd)})`
+                : `✓ ${formatUsd(limits.usedUsd)}/${formatUsd(limits.maxUsd)}`;
+            }
+          } catch (_) {
+            item.usedUsd = null;
+            item.maxUsd = null;
+            item.remainingUsd = null;
+            item.statusText = "Chưa cập nhật được số dư";
+          }
+        }));
+        if (keyPool !== poolAtStart) return info;
+        renderKeyPool();
+        renderUsageBadge(summarizeKeyPoolUsage(apifyItems));
+      } else {
+        renderUsageBadge(info);
+      }
       return info;
     } catch (_) {
       return null;
@@ -403,7 +489,7 @@
     const token = $("tokenInput").value.trim();
     if ($("rememberTokenChk").checked && token) {
       localStorage.setItem(STORAGE_TOKEN_KEY, token);
-    } else if (!$("rememberTokenChk").checked) {
+    } else {
       localStorage.removeItem(STORAGE_TOKEN_KEY);
     }
     saveKeyPoolIfAllowed();
@@ -1444,6 +1530,7 @@
   }
 
   async function verifyAllKeysInPool() {
+    const poolAtStart = keyPool;
     const msg = $("tokenVerifyMsg");
     const apifyItems = keyPool.filter((k) => k.provider === "apify");
     if (apifyItems.length === 0) {
@@ -1463,11 +1550,6 @@
     });
     renderKeyPool();
 
-    let validCount = 0;
-    let totalUsed = 0;
-    let totalMax = 0;
-    let hasBudget = false;
-
     await Promise.all(
       apifyItems.map(async (item) => {
         try {
@@ -1484,18 +1566,11 @@
             item.statusText = `Hết hạn mức (${formatUsd(limits.usedUsd)}/${formatUsd(limits.maxUsd)})`;
           } else {
             item.status = "ok";
-            validCount += 1;
             const usageStr =
               limits && limits.usedUsd !== null && limits.maxUsd !== null
                 ? `${formatUsd(limits.usedUsd)}/${formatUsd(limits.maxUsd)}`
                 : me.username || "OK";
             item.statusText = `✓ ${usageStr}`;
-          }
-
-          if (limits && limits.usedUsd !== null && limits.maxUsd !== null) {
-            totalUsed += limits.usedUsd;
-            totalMax += limits.maxUsd;
-            hasBudget = true;
           }
         } catch (err) {
           item.status = "error";
@@ -1504,26 +1579,22 @@
       })
     );
 
+    if (keyPool !== poolAtStart) return;
     renderKeyPool();
-    if (hasBudget) {
-      renderUsageBadge({
-        usedUsd: totalUsed,
-        maxUsd: totalMax,
-        remainingUsd: Math.max(0, totalMax - totalUsed),
-        resetDateDmy: "",
-        maxMemoryGb: null,
-      });
-    }
-
-    msg.className = validCount > 0 ? "hint-inline ok" : "hint-inline err";
-    const totalNote = hasBudget ? ` · Tổng: ${formatUsd(totalUsed)} / ${formatUsd(totalMax)}` : "";
-    msg.textContent = `Đã kiểm tra ${apifyItems.length} Apify key: ${validCount} khả dụng${totalNote}`;
+    const summary = summarizeKeyPoolUsage(apifyItems);
+    renderUsageBadge(summary);
+    msg.className = summary.availableKeys > 0 ? "hint-inline ok" : summary.unknownKeys ? "hint-inline" : "hint-inline err";
+    const balanceNote = ` · ${summary.unknownKeys ? "Đã xác nhận còn" : "Còn khả dụng"}: ${formatUsd(summary.remainingUsd)}`;
+    const totalNote = summary.usedUsd !== null ? ` · Đã dùng tất cả: ${formatUsd(summary.usedUsd)} / ${formatUsd(summary.maxUsd)}` : "";
+    const unknownNote = summary.unknownKeys ? ` · ${summary.unknownKeys} key chưa xác định số dư` : "";
+    msg.textContent = `Đã kiểm tra ${apifyItems.length} Apify key: ${summary.availableKeys} khả dụng${balanceNote}${totalNote}${unknownNote}`;
     if (btn) btn.disabled = false;
   }
 
   async function handleImportKeysFile(file) {
     const msg = $("tokenVerifyMsg");
     if (!file) return;
+    const importVersion = ++keyImportVersion;
     if (!window.TikTokExcel || typeof window.TikTokExcel.parseKeysFromFile !== "function") {
       msg.className = "hint-inline err";
       msg.textContent = "Chức năng đọc file Excel chưa sẵn sàng.";
@@ -1534,6 +1605,7 @@
       msg.className = "hint-inline";
       msg.textContent = `Đang đọc file ${file.name}...`;
       const imported = await window.TikTokExcel.parseKeysFromFile(file);
+      if (importVersion !== keyImportVersion) return;
       if (!imported || imported.length === 0) {
         msg.className = "hint-inline err";
         msg.textContent =
@@ -1541,13 +1613,13 @@
         return;
       }
 
-      const existingSet = new Set(keyPool.map((k) => `${k.provider}::${k.token}`));
-      let added = 0;
+      const existingSet = new Set();
+      const importedPool = [];
       for (const item of imported) {
         const dedup = `${item.provider}::${item.token}`;
         if (existingSet.has(dedup)) continue;
         existingSet.add(dedup);
-        keyPool.push({
+        importedPool.push({
           id: makeKeyId(),
           provider: item.provider,
           token: item.token,
@@ -1558,34 +1630,33 @@
           maxUsd: null,
           remainingUsd: null,
         });
-        added += 1;
       }
 
-      if (!$("tokenInput").value.trim()) {
-        const firstApify = keyPool.find((k) => k.provider === "apify");
-        if (firstApify) {
-          $("tokenInput").value = firstApify.token;
-        }
-      }
+      keyPool = importedPool;
+      $("tokenInput").value = keyPool.find((k) => k.provider === "apify")?.token || "";
+      const usageBadge = $("usageBadge");
+      usageBadge.classList.add("hidden");
+      usageBadge.textContent = "";
+      usageBadge.title = "";
+      $("verifyAllKeysBtn").disabled = false;
 
       saveTokenIfAllowed();
       renderKeyPool();
       msg.className = "hint-inline ok";
-      msg.textContent =
-        added > 0
-          ? `✓ Đã nạp thêm ${added} key từ "${file.name}" (tổng ${keyPool.length} key trong danh sách).`
-          : `Tất cả ${imported.length} key trong "${file.name}" đã có sẵn trong danh sách.`;
+      msg.textContent = `✓ Đã thay danh sách cũ bằng ${keyPool.length} key từ "${file.name}".`;
 
-      if (added > 0 && keyPool.some((k) => k.provider === "apify")) {
-        verifyAllKeysInPool();
+      if (keyPool.some((k) => k.provider === "apify")) {
+        await verifyAllKeysInPool();
       }
     } catch (err) {
+      if (importVersion !== keyImportVersion) return;
       msg.className = "hint-inline err";
       msg.textContent = `✗ Không đọc được file key: ${err.message || err}`;
     }
   }
 
   async function handleVerifyToken() {
+    const poolAtStart = keyPool;
     const token = $("tokenInput").value.trim();
     const msg = $("tokenVerifyMsg");
     if (!token && keyPool.some((k) => k.provider === "apify")) {
@@ -1604,6 +1675,7 @@
         window.TikTokApify.verifyApifyToken(token),
         refreshApifyUsage(token),
       ]);
+      if (keyPool !== poolAtStart) return;
       saveTokenIfAllowed();
       msg.className = "hint-inline ok";
       const budgetNote =
@@ -1612,6 +1684,7 @@
           : "";
       msg.textContent = `✓ Token hợp lệ — tài khoản: ${me.username || me.email || "OK"}${budgetNote}`;
     } catch (err) {
+      if (keyPool !== poolAtStart) return;
       msg.className = "hint-inline err";
       msg.textContent = `✗ Token không hợp lệ hoặc lỗi mạng: ${err.message}`;
     } finally {
