@@ -6,6 +6,38 @@
 
 **Công nghệ:** HTML · CSS · JavaScript thuần · Apify REST API v2 · ExcelJS 4.4.0.
 
+## Giveaway Studio
+
+Mở `giveaway.html` qua tab **Quay thưởng** trên thanh điều hướng. Studio dùng chung hệ thống đăng nhập Supabase, Kho Key nội bộ và giao diện Đỏ – Trắng đồng bộ với Tracker (không cần bước build).
+
+1. **Bước 1 · Bài viết:** Dán link TikTok / Facebook, chọn bài trực tiếp từ Fanpage (nếu có Facebook Graph Token trong Kho Key), nhập file `.xlsx` / `.csv` hoặc bấm **Thử với dữ liệu mẫu**. TikTok mặc định dùng `meka.im/tiktok-comments-scraper` (nhanh & tiết kiệm, tự dự phòng sang `clockworks/tiktok-comments-scraper`).
+2. **Bước 2 · Điều kiện:** Lọc trùng tài khoản, từ khóa, khoảng thời gian, bật/tắt reply (mặc định tắt), loại chủ kênh / thủ công và chọn chế độ Blacklist (*tất cả / trong X ngày / cùng chiến dịch / tắt*).
+3. **Bước 3 · Quay thưởng:** Sân khấu quay từng vị trí (#1, #2…) với đếm ngược, âm thanh, pháo hoa, toàn màn hình, tự động quay màn hình làm video bằng chứng (có thể bật/tắt) và quay lại ngay trên sân khấu nếu người trúng không đạt.
+4. **Popup kết quả:** Tự động lưu đợt quay thật lên Supabase, đưa người trúng vào Blacklist vĩnh viễn, xuất video bằng chứng, Excel, ảnh kết quả và chia sẻ link chứng nhận công khai (`certificate.html?code=...`).
+
+### Thiết lập Supabase & Kho Key dùng chung
+
+- Chạy toàn bộ `supabase/schema.sql` trong Supabase Dashboard → SQL Editor để tạo 4 bảng (`giveaway_draws`, `giveaway_winners`, `winner_blacklist`, `studio_secrets`), chính sách RLS và các RPC.
+- Bật Email/Password, **tắt đăng ký tài khoản công khai** và tạo tài khoản nhân sự trong Supabase Auth. Mọi bảng quản trị đều thu hồi quyền của `anon`; chỉ `authenticated` mới được đọc/ghi.
+- Cấu hình `DEFAULT_SUPABASE_URL` và `DEFAULT_SUPABASE_ANON_KEY` (publishable / anon key) trong `giveaway/config.js`. Không dùng `service_role` hoặc `sb_secret_` ở frontend.
+- Đăng nhập trên `index.html` hoặc `giveaway.html` để mở **🔑 Kho Key** (bảng quản lý Apify Keys + Facebook Graph Token lưu trên `studio_secrets`). Key chỉ giữ trong bộ nhớ phiên hiện tại (RAM), **không lưu xuống `localStorage`** và tự xóa khi đăng xuất.
+- Trang `certificate.html?code=DRAW-...` chỉ gọi RPC `get_public_draw`, không lộ bảng blacklist hay kho key nội bộ.
+
+### File nhập và giới hạn
+
+Hàng đầu tiên là tên cột; ID tài khoản nên lưu dạng **text** trong Excel để không mất chữ số:
+
+```csv
+platform,username,display_name,user_key,comment_text,post_url,commented_at,is_reply
+tiktok,alice,Alice,uid:123456,Chúc mừng #huiyi @bob,https://www.tiktok.com/@brand/video/123456,2026-12-05T01:00:00Z,false
+```
+
+Blacklist dùng các cột `platform`, `user_key` (hoặc `username` / `profile_url`), `display_name`, `campaign_name`, `reason`, `expires_at` (ISO hoặc bỏ trống). File key dùng cột `token`, tùy chọn `provider` (`apify`).
+
+Preview hiển thị tối đa 200 dòng. Engine xử lý toàn bộ bình luận và Supabase lưu riêng phiếu hợp lệ của các đợt mới để quay lại khi cần. Trang chứng nhận chỉ đọc kết quả công khai. Để giữ báo cáo đầy đủ cả bình luận bị loại, hãy xuất Excel trong đợt quay ban đầu.
+
+Actor có thể trả ít bình luận hơn giới hạn yêu cầu; số đếm của Studio phản ánh dữ liệu thực tế đã nhận. Đầu vào đối chiếu với tài liệu chính thức của [TikTok Comments Scraper](https://apify.com/clockworks/tiktok-comments-scraper/input-schema) và [Facebook Comments Scraper](https://apify.com/apify/facebook-comments-scraper/input-schema). Không tự chạy lại yêu cầu tạo Actor khi mất kết nối không rõ đã tạo hay chưa, để tránh phát sinh lượt tính phí trùng; kiểm tra Run ID trong nhật ký / Apify Console.
+
 ## Nền tảng hỗ trợ
 
 | Chế độ | Actor mặc định | Dữ liệu đầu vào |

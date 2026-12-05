@@ -22,6 +22,8 @@
   let pendingKeyImports = 0;
   let isPreparingAudit = false;
   let manualTokenValidation = null;
+  let supabaseService = null;
+  let supabaseSession = null;
   const sessionReports = [];
 
   const fmt = (n) =>
@@ -251,50 +253,19 @@
   }
 
   function saveKeyPoolIfAllowed() {
-    if ($("rememberTokenChk").checked) {
-      try {
-        const serializable = keyPool.map((k) => ({
-          id: k.id,
-          provider: k.provider,
-          token: k.token,
-          label: k.label,
-        }));
-        if (serializable.length > 0) {
-          localStorage.setItem(STORAGE_KEY_POOL, JSON.stringify(serializable));
-        } else {
-          localStorage.removeItem(STORAGE_KEY_POOL);
-        }
-      } catch (_) {}
-    } else {
+    // Keys are never persisted to browser localStorage; always remove any legacy saved entries.
+    try {
       localStorage.removeItem(STORAGE_KEY_POOL);
-    }
+    } catch (_) {}
   }
 
   function loadSavedKeyPool() {
+    // Never load keys from localStorage; wipe any legacy saved credentials on startup.
     try {
-      const raw = localStorage.getItem(STORAGE_KEY_POOL);
-      if (!raw) return [];
-      const parsed = JSON.parse(raw);
-      if (!Array.isArray(parsed)) return [];
-      return parsed
-        .filter((k) => k && typeof k.token === "string" && k.token.trim())
-        .map((k, idx) => ({
-          id: k.id || makeKeyId(),
-          provider: String(k.provider || "apify").toLowerCase(),
-          token: k.token.trim(),
-          label:
-            String(k.label || "").trim() ||
-            `${k.provider === "scrappa" ? "Scrappa" : "Apify"} #${idx + 1}`,
-          status: "ready",
-          statusText:
-            k.provider === "scrappa" ? "Đã lưu (chờ tích hợp)" : "Sẵn sàng",
-          usedUsd: null,
-          maxUsd: null,
-          remainingUsd: null,
-        }));
-    } catch (_) {
-      return [];
-    }
+      localStorage.removeItem(STORAGE_TOKEN_KEY);
+      localStorage.removeItem(STORAGE_KEY_POOL);
+    } catch (_) {}
+    return [];
   }
 
   function renderKeyPool() {
@@ -304,12 +275,21 @@
     if (!panel || !summaryEl || !listEl) return;
 
     if (keyPool.length === 0) {
-      panel.classList.add("hidden");
       listEl.innerHTML = "";
-      if ($("keyPoolDialog").open) $("keyPoolDialog").close();
+      if ($("keyPoolDialog")?.open) $("keyPoolDialog").close();
+      if (supabaseSession) {
+        summaryEl.textContent = "🔑 Kho Key Supabase · 0 key";
+        $("keyPoolStatusSummary").textContent = "Chưa có key nào được lưu trên Supabase (mở Quay thưởng → 🔑 Kho Key để thêm & bấm Lưu).";
+        $("keyPoolDialogSummary").textContent = "0 key";
+        $("viewAllKeysBtn")?.classList.add("hidden");
+        panel.classList.remove("hidden");
+      } else {
+        panel.classList.add("hidden");
+      }
       updateTokenBadge();
       return;
     }
+    $("viewAllKeysBtn")?.classList.remove("hidden");
 
     const apifyCount = keyPool.filter((k) => k.provider === "apify").length;
     const scrappaCount = keyPool.filter((k) => k.provider === "scrappa").length;
@@ -319,7 +299,9 @@
     const otherCount = keyPool.length - apifyCount - scrappaCount;
     if (otherCount > 0) parts.push(`${otherCount} khác`);
 
-    summaryEl.textContent = `Danh sách API key · ${keyPool.length} key (${parts.join(" · ")})`;
+    summaryEl.textContent = supabaseSession
+      ? `🔑 Kho Key Supabase · ${keyPool.length} key (${parts.join(" · ")})`
+      : `Danh sách API key · ${keyPool.length} key (${parts.join(" · ")})`;
     const statusLabels = [
       ["ok", "khả dụng"],
       ["error", "lỗi"],
@@ -677,12 +659,10 @@
   }
 
   function saveTokenIfAllowed() {
-    const token = $("tokenInput").value.trim();
-    if ($("rememberTokenChk").checked && token) {
-      localStorage.setItem(STORAGE_TOKEN_KEY, token);
-    } else {
+    // Keys stay in memory for the current session only (never persisted to localStorage).
+    try {
       localStorage.removeItem(STORAGE_TOKEN_KEY);
-    }
+    } catch (_) {}
     saveKeyPoolIfAllowed();
     updateTokenBadge();
   }
@@ -2067,6 +2047,177 @@
     }
   }
 
+  function getSupabaseClient() {
+    if (!supabaseService && window.GiveawaySupabase && window.GiveawayConfig?.getSupabaseConfig?.().isConfigured) {
+      supabaseService = window.GiveawaySupabase.createFromConfig();
+    }
+    return supabaseService;
+  }
+
+  function renderTrackerAuthUI() {
+    const loginBtn = $("trackerAuthBtn");
+    const accountBadge = $("trackerAccountBadge");
+    const logoutBtn = $("trackerLogoutBtn");
+    if (!loginBtn || !accountBadge || !logoutBtn) return;
+    const email = supabaseSession?.user?.email || "";
+    const signedIn = Boolean(supabaseSession);
+    loginBtn.classList.toggle("hidden", signedIn);
+    accountBadge.classList.toggle("hidden", !signedIn);
+    logoutBtn.classList.toggle("hidden", !signedIn);
+    accountBadge.textContent = email ? `👤 ${email}` : "";
+    $("manualTokenWrap")?.classList.toggle("hidden", signedIn);
+    $("syncVaultKeysBtn")?.classList.toggle("hidden", !signedIn);
+    renderKeyPool();
+  }
+
+  function clearSessionKeys(message = "") {
+    keyImportVersion += 1;
+    keyPool = [];
+    manualTokenValidation = null;
+    $("tokenInput").value = "";
+    const usageBadge = $("usageBadge");
+    if (usageBadge) {
+      usageBadge.classList.add("hidden");
+      usageBadge.textContent = "";
+      usageBadge.title = "";
+    }
+    saveTokenIfAllowed();
+    renderKeyPool();
+    updateTokenBadge();
+    if (message) {
+      const msg = $("tokenVerifyMsg");
+      if (msg) {
+        msg.className = "hint-inline";
+        msg.textContent = message;
+      }
+    }
+  }
+
+  async function syncSecretsFromSupabase(silent = false) {
+    const svc = getSupabaseClient();
+    if (!svc) return;
+    const msg = $("tokenVerifyMsg");
+    try {
+      const auth = await svc.getSession();
+      supabaseSession = auth?.session || null;
+      renderTrackerAuthUI();
+      if (!supabaseSession) return;
+      const res = await svc.fetchStudioSecrets();
+      const rawKeys = Array.isArray(res?.config?.apify_keys) ? res.config.apify_keys : [];
+      const seen = new Set();
+      const loaded = [];
+      for (const item of rawKeys) {
+        const token = String(typeof item === "string" ? item : item?.token || "").trim();
+        if (!token || seen.has(token)) continue;
+        seen.add(token);
+        loaded.push({
+          id: makeKeyId(),
+          provider: "apify",
+          token,
+          label: String(typeof item === "object" && item?.label ? item.label : `Apify #${loaded.length + 1}`).trim(),
+          status: "ready",
+          statusText: "Sẵn sàng",
+          usedUsd: null,
+          maxUsd: null,
+          remainingUsd: null,
+        });
+      }
+      if (!loaded.length) {
+        clearSessionKeys(
+          "Đã đăng nhập Supabase, nhưng Kho Key chưa có Apify key nào. Mở Quay thưởng → 🔑 Kho Key để thêm và bấm Lưu lên Supabase."
+        );
+        return;
+      }
+      keyImportVersion += 1;
+      keyPool = loaded;
+      manualTokenValidation = null;
+      $("tokenInput").value = loaded[0].token;
+      saveTokenIfAllowed();
+      renderKeyPool();
+      updateTokenBadge();
+      if (msg) {
+        msg.className = "hint-inline ok";
+        msg.textContent = `✓ Đã nạp ${loaded.length} Apify key từ Kho Key Supabase (chỉ giữ trong phiên, không lưu vào máy).`;
+      }
+      await verifyAllKeysInPool();
+    } catch (err) {
+      if (!silent && msg) {
+        msg.className = "hint-inline err";
+        msg.textContent = `✗ Không đồng bộ được Kho Key Supabase: ${err.message || err}`;
+      }
+    }
+  }
+
+  function initTrackerAuth() {
+    const loginBtn = $("trackerAuthBtn");
+    const logoutBtn = $("trackerLogoutBtn");
+    const dialog = $("trackerAuthDialog");
+    const closeBtn = $("closeTrackerAuthBtn");
+    const form = $("trackerAuthForm");
+    const errEl = $("trackerAuthMsg");
+    if (!loginBtn || !dialog || !form) return;
+
+    renderTrackerAuthUI();
+    loginBtn.addEventListener("click", () => {
+      if (errEl) errEl.textContent = "";
+      dialog.showModal();
+      $("trackerAuthEmail")?.focus();
+    });
+    closeBtn?.addEventListener("click", () => dialog.close());
+    dialog.addEventListener("click", (e) => {
+      const rect = dialog.getBoundingClientRect();
+      if (e.target === dialog && (e.clientX < rect.left || e.clientX > rect.right || e.clientY < rect.top || e.clientY > rect.bottom)) {
+        dialog.close();
+      }
+    });
+
+    form.addEventListener("submit", async (e) => {
+      e.preventDefault();
+      const svc = getSupabaseClient();
+      if (!svc) {
+        if (errEl) errEl.textContent = "Chưa cấu hình Supabase.";
+        return;
+      }
+      const submitBtn = $("trackerAuthSubmitBtn");
+      const email = $("trackerAuthEmail").value.trim();
+      const password = $("trackerAuthPassword").value;
+      if (submitBtn) submitBtn.disabled = true;
+      if (errEl) errEl.textContent = "";
+      try {
+        await svc.signInWithPassword(email, password);
+        $("trackerAuthPassword").value = "";
+        dialog.close();
+        await syncSecretsFromSupabase(false);
+      } catch (err) {
+        if (errEl) errEl.textContent = err.message || "Đăng nhập thất bại.";
+      } finally {
+        if (submitBtn) submitBtn.disabled = false;
+      }
+    });
+
+    logoutBtn?.addEventListener("click", async () => {
+      const svc = getSupabaseClient();
+      try {
+        if (svc) await svc.signOut();
+      } catch (_) {}
+      supabaseSession = null;
+      renderTrackerAuthUI();
+      clearSessionKeys("Đã đăng xuất và xóa toàn bộ key khỏi phiên hiện tại.");
+    });
+
+    $("syncVaultKeysBtn")?.addEventListener("click", async () => {
+      const btn = $("syncVaultKeysBtn");
+      if (btn) btn.disabled = true;
+      try {
+        await syncSecretsFromSupabase(false);
+      } finally {
+        if (btn) btn.disabled = false;
+      }
+    });
+
+    syncSecretsFromSupabase(true);
+  }
+
   function init() {
     applyDatePreset("28");
 
@@ -2078,14 +2229,6 @@
     updateSortOptions(activePlatform);
 
     keyPool = loadSavedKeyPool();
-    const savedToken = localStorage.getItem(STORAGE_TOKEN_KEY);
-    if (savedToken) {
-      $("tokenInput").value = savedToken;
-      refreshApifyUsage(savedToken);
-    } else if (keyPool.some((k) => k.provider === "apify")) {
-      const firstApify = keyPool.find((k) => k.provider === "apify");
-      if (firstApify) refreshApifyUsage(firstApify.token);
-    }
     renderKeyPool();
     updateTokenBadge();
 
@@ -2118,7 +2261,7 @@
     });
 
     $("tokenInput").addEventListener("input", saveTokenIfAllowed);
-    $("rememberTokenChk").addEventListener("change", saveTokenIfAllowed);
+    initTrackerAuth();
 
     $("toggleTokenBtn").addEventListener("click", () => {
       const inp = $("tokenInput");
@@ -2189,12 +2332,7 @@
     $("verifyAllKeysBtn").addEventListener("click", verifyAllKeysInPool);
 
     $("clearKeyPoolBtn").addEventListener("click", () => {
-      keyPool = [];
-      localStorage.removeItem(STORAGE_KEY_POOL);
-      renderKeyPool();
-      const msg = $("tokenVerifyMsg");
-      msg.className = "hint-inline";
-      msg.textContent = "Đã xóa danh sách key đã nạp.";
+      clearSessionKeys("Đã xóa danh sách key khỏi phiên hiện tại.");
     });
 
     $("usageBadge").addEventListener("click", async () => {
@@ -2211,15 +2349,7 @@
     });
 
     $("clearTokenBtn").addEventListener("click", () => {
-      $("tokenInput").value = "";
-      keyPool = [];
-      localStorage.removeItem(STORAGE_TOKEN_KEY);
-      localStorage.removeItem(STORAGE_KEY_POOL);
-      renderKeyPool();
-      updateTokenBadge();
-      const msg = $("tokenVerifyMsg");
-      msg.className = "hint-inline";
-      msg.textContent = "Đã xóa token và danh sách key khỏi trình duyệt.";
+      clearSessionKeys("Đã xóa token và danh sách key khỏi phiên hiện tại.");
     });
 
     $("channelsInput").addEventListener("input", updateChannelCount);

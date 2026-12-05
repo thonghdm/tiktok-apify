@@ -3,49 +3,82 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>TikTok &amp; Facebook Interaction Tracker</title>
-    <link rel="stylesheet" href="./styles.css" />
+    <title>Interaction Tracker · TikTok &amp; Facebook</title>
+    <link rel="stylesheet" href="./styles.css?v=2" />
+    <script
+      defer
+      src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"
+    ></script>
     <script
       defer
       src="https://cdn.jsdelivr.net/npm/exceljs@4.4.0/dist/exceljs.min.js"
     ></script>
     <script defer src="./apify-client.js"></script>
+    <script defer src="./giveaway/config.js?v=3"></script>
+    <script defer src="./giveaway/supabase-client.js?v=2"></script>
     <script defer src="./excel-export.js"></script>
-    <script defer src="./app.js"></script>
+    <script defer src="./app.js?v=3"></script>
   </head>
   <body>
+    <!-- Full-width Sticky Header matching Giveaway Studio -->
+    <header class="topbar">
+      <a class="brand" href="./index.html">
+        <span class="brand-icon" aria-hidden="true">✦</span>
+        <span>Interaction Tracker</span>
+      </a>
+      <nav class="topbar-nav" aria-label="Chuyển ứng dụng">
+        <a class="nav-link active" href="./index.html" aria-current="page">Theo dõi tương tác</a>
+        <a class="nav-link" href="./giveaway.html">Quay thưởng</a>
+      </nav>
+      <div class="topbar-right">
+        <button
+          id="usageBadge"
+          type="button"
+          class="badge badge-info badge-clickable hidden"
+          title="Bấm để cập nhật số dư Apify"
+        >
+          💰 $0.00 / $5.00
+        </button>
+        <span id="tokenBadge" class="badge badge-warn">Chưa nhập TOKEN</span>
+        <select
+          id="historySelect"
+          class="select-compact hidden"
+          title="Lịch sử các lần kiểm tra trong phiên"
+        ></select>
+        <button
+          id="trackerAuthBtn"
+          type="button"
+          class="btn btn-primary btn-sm"
+          title="Đăng nhập tài khoản nhân sự để dùng chung Kho Key Supabase"
+        >
+          Đăng nhập
+        </button>
+        <span
+          id="trackerAccountBadge"
+          class="badge badge-ok hidden"
+          title="Đã đồng bộ Kho Key từ Supabase"
+        ></span>
+        <button
+          id="trackerLogoutBtn"
+          type="button"
+          class="btn btn-ghost btn-sm hidden"
+          title="Đăng xuất và xóa key khỏi phiên hiện tại"
+        >
+          Đăng xuất
+        </button>
+      </div>
+    </header>
+
     <div class="app-shell">
-      <!-- Header -->
-      <header class="topbar">
-        <div class="brand">
-          <div class="brand-icon">TF</div>
-          <div>
-            <h1>TikTok &amp; Facebook Interaction Tracker</h1>
-            <p class="subtitle">Chạy 100% trên trình duyệt</p>
-          </div>
-        </div>
-        <div class="topbar-right">
-          <button
-            id="usageBadge"
-            type="button"
-            class="badge badge-info badge-clickable hidden"
-            title="Bấm để cập nhật số dư Apify"
-          >
-            💰 $0.00 / $5.00
-          </button>
-          <span id="tokenBadge" class="badge badge-warn">Chưa nhập TOKEN</span>
-          <select
-            id="historySelect"
-            class="select-compact hidden"
-            title="Lịch sử các lần kiểm tra trong phiên"
-          ></select>
-        </div>
-      </header>
+      <div class="page-heading">
+        <h1>TikTok &amp; Facebook Interaction Tracker</h1>
+        <p class="subtitle">Thu thập, tổng hợp và xuất báo cáo chỉ số tương tác cho TikTok, Facebook Posts &amp; Reels.</p>
+      </div>
 
       <!-- Token Bar -->
       <section class="card token-card">
         <div class="token-row">
-          <div class="token-input-wrap">
+          <div id="manualTokenWrap" class="token-input-wrap">
             <label for="tokenInput" class="sub-label">
               Token (lấy tại
               <a
@@ -107,12 +140,8 @@
             </div>
           </div>
           <div class="token-meta">
-            <label class="checkbox-label">
-              <input id="rememberTokenChk" type="checkbox" checked />
-              <span>Lưu token trên trình duyệt này (localStorage)</span>
-            </label>
             <span id="tokenVerifyMsg" class="hint-inline"
-              >Token chỉ lưu cục bộ trên máy bạn · Hỗ trợ nhập nhiều key từ Excel để tự chuyển khi hết hạn mức</span
+              >Đăng nhập để dùng chung Kho Key Supabase · Hoặc nhập tạm key cho phiên này (không lưu vào máy)</span
             >
           </div>
           <div id="keyPoolPanel" class="key-pool-panel hidden">
@@ -122,6 +151,9 @@
                 <span id="keyPoolStatusSummary" class="key-pool-caption"></span>
               </div>
               <div class="key-pool-actions">
+                <button id="syncVaultKeysBtn" type="button" class="btn btn-ghost btn-sm hidden">
+                  ↻ Đồng bộ Kho Key
+                </button>
                 <button id="viewAllKeysBtn" type="button" class="btn btn-ghost btn-sm" aria-haspopup="dialog" aria-controls="keyPoolDialog">
                   Xem tất cả key ↗
                 </button>
@@ -589,6 +621,29 @@
       </div>
       <p class="key-import-formats">Định dạng hỗ trợ: .xlsx, .csv, .txt, .env.</p>
       <input id="tokenFileInput" type="file" accept=".xlsx,.csv,.txt,.env" hidden />
+    </dialog>
+    <dialog id="trackerAuthDialog" class="key-import-dialog tracker-auth-dialog" aria-labelledby="trackerAuthTitle">
+      <div class="key-import-header">
+        <div>
+          <h2 id="trackerAuthTitle">Đăng nhập Kho Key Supabase</h2>
+          <p class="key-import-note">Dùng chung tài khoản nhân sự với Giveaway Studio để tự nạp Apify Key (không lưu key xuống máy).</p>
+        </div>
+        <button id="closeTrackerAuthBtn" type="button" class="btn btn-ghost btn-sm" aria-label="Đóng">✕</button>
+      </div>
+      <form id="trackerAuthForm" class="tracker-auth-form">
+        <label class="field-group">
+          <span class="sub-label">Email nhân sự</span>
+          <input id="trackerAuthEmail" type="email" required autocomplete="username" placeholder="staff@huiyi.vn" />
+        </label>
+        <label class="field-group">
+          <span class="sub-label">Mật khẩu</span>
+          <input id="trackerAuthPassword" type="password" required autocomplete="current-password" placeholder="••••••••" />
+        </label>
+        <p id="trackerAuthMsg" class="hint-inline err" role="status"></p>
+        <div class="key-import-actions">
+          <button id="trackerAuthSubmitBtn" type="submit" class="btn btn-primary">Đăng nhập &amp; tải key</button>
+        </div>
+      </form>
     </dialog>
   </body>
 </html>

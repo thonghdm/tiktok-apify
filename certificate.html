@@ -1,0 +1,36 @@
+<!doctype html>
+<html lang="vi">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Chứng nhận kết quả · Giveaway Studio</title>
+    <link rel="stylesheet" href="./giveaway.css?v=2" />
+    <script
+      defer
+      src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"
+    ></script>
+    <script defer src="./giveaway/config.js?v=3"></script>
+    <script defer src="./giveaway/supabase-client.js?v=2"></script>
+    <script defer src="./giveaway/certificate-renderer.js"></script>
+    <script defer src="./giveaway/ui.js"></script>
+    <script defer src="./giveaway/certificate-app.js"></script>
+  </head>
+  <body>
+    <main class="certificate-shell panel">
+      <div class="certificate-header">
+        <div class="certificate-seal">✦</div>
+        <p class="eyebrow">GIVEAWAY STUDIO / CERTIFICATE</p>
+        <h1 id="certificate-title">Chứng nhận kết quả quay thưởng</h1>
+        <p id="certificate-status" class="muted" role="status">
+          Đang tải kết quả…
+        </p>
+      </div>
+      <div id="certificate-content"></div>
+      <div id="certificate-downloads" class="toolbar" hidden>
+        <button data-format="story">↓ Story 9:16</button
+        ><button data-format="post">↓ Bài đăng 1:1</button>
+      </div>
+      <a href="./giveaway.html">← Giveaway Studio</a>
+    </main>
+  </body>
+</html>

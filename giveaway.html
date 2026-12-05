@@ -1,0 +1,578 @@
+<!doctype html>
+<html lang="vi">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Giveaway Studio · Quay thưởng từ bình luận</title>
+    <link rel="stylesheet" href="./giveaway.css?v=2" />
+    <script
+      defer
+      src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"
+    ></script>
+    <script
+      defer
+      src="https://cdn.jsdelivr.net/npm/exceljs@4.4.0/dist/exceljs.min.js"
+    ></script>
+    <script defer src="./apify-client.js"></script>
+    <script defer src="./giveaway/config.js?v=3"></script>
+    <script defer src="./giveaway/giveaway-engine.js"></script>
+    <script defer src="./giveaway/comments-client.js?v=3"></script>
+    <script defer src="./giveaway/facebook-graph.js?v=2"></script>
+    <script defer src="./giveaway/supabase-client.js?v=2"></script>
+    <script defer src="./giveaway/giveaway-export.js"></script>
+    <script defer src="./giveaway/certificate-renderer.js"></script>
+    <script defer src="./giveaway/ui.js"></script>
+    <script defer src="./giveaway/giveaway-app.js?v=6"></script>
+  </head>
+  <body>
+    <header class="topbar">
+      <a class="brand" href="./giveaway.html"><span class="brand-icon" aria-hidden="true">✦</span> Giveaway Studio</a>
+      <nav aria-label="Trang chính">
+        <a class="nav-link" href="./index.html">Theo dõi tương tác</a>
+        <button data-tab="studio" class="active">Quay thưởng</button
+        ><button data-tab="blacklist" hidden>
+          Blacklist <span id="blacklist-count">0</span></button
+        ><button data-tab="history" hidden>Lịch sử</button>
+      </nav>
+      <div class="header-connections">
+        <details class="connection-details">
+          <summary id="apify-status" class="connection-status">Apify · 0 key</summary>
+          <ul id="apify-key-list" class="connection-list"></ul>
+        </details>
+        <span id="supabase-status" class="connection-status">Supabase · Chưa cấu hình</span>
+      </div>
+      <details id="header-account" class="header-account">
+        <summary class="account-trigger" aria-label="Tài khoản"><span id="account-initial" aria-hidden="true">GS</span></summary>
+        <div class="account-panel">
+          <p id="account-email" hidden></p>
+          <button id="auth-open" type="button">Đăng nhập</button>
+          <button id="secrets-open" type="button" hidden>🔑 Kho Key</button>
+          <button id="logout" type="button" hidden>Đăng xuất</button>
+        </div>
+      </details>
+    </header>
+    <main class="shell">
+      <section id="tab-studio">
+        <div class="page-heading">
+          <h1>Quay thưởng từ bình luận</h1>
+          <p class="muted">Chọn người trúng từ bài đăng TikTok, Facebook hoặc danh sách của bạn.</p>
+        </div>
+        <nav class="steps" aria-label="Các bước quay thưởng">
+          <button data-step="1" class="active" aria-current="step"><span>1</span> Bài viết</button>
+          <button data-step="2" disabled><span>2</span> Điều kiện</button>
+          <button data-step="3" disabled><span>3</span> Quay thưởng</button>
+        </nav>
+        <section id="step-1" class="panel source-panel">
+          <h2>Chọn bài viết</h2>
+          <label class="source-label">Link TikTok hoặc Facebook
+            <textarea id="post-urls" rows="3" placeholder="Dán link bài viết tại đây"></textarea>
+          </label>
+          <small class="muted">Có thể nhập nhiều bài viết, mỗi dòng một link.</small>
+          <div id="platform-preview" class="toolbar"></div>
+          <p id="source-changed" class="notice" role="status" hidden>Đã đổi link hoặc tùy chọn tải. Hãy tải lại bình luận trước khi quay.</p>
+          <details class="options fb-graph-box" id="fb-graph-box" hidden>
+            <summary>
+              <span>Chọn nhanh bài viết Fanpage (Facebook Graph API)</span>
+              <span id="fb-graph-badge" class="pill" hidden></span>
+            </summary>
+            <div id="fb-picker" class="fb-picker">
+              <div class="grid two">
+                <label>
+                  Chọn Fanpage
+                  <select id="fb-page-select"></select>
+                </label>
+                <label>
+                  Bài viết gần nhất trên Fanpage
+                  <div class="fb-post-row">
+                    <select id="fb-post-select"></select>
+                    <button
+                      type="button"
+                      id="fb-refresh-posts"
+                      title="Tải lại danh sách bài viết"
+                    >
+                      ↻
+                    </button>
+                  </div>
+                </label>
+              </div>
+              <button type="button" id="fb-fetch-post" class="primary">
+                Tải bình luận bài đã chọn (Graph API)
+              </button>
+            </div>
+          </details>
+          <details class="options">
+            <summary>Tùy chọn tải bình luận</summary>
+            <fieldset class="comment-mode" id="comment-mode">
+              <legend>Số bình luận tải mỗi bài</legend>
+              <label class="toggle"><input id="fetch-all-comments" name="comment-mode" type="radio" checked> Tải tất cả</label>
+              <label class="toggle"><input name="comment-mode" type="radio" aria-controls="comment-limit"> Giới hạn số lượng</label>
+              <label class="comment-limit" id="comment-limit" hidden>Số bình luận tối đa
+                <input id="max-comments" type="number" min="1" value="500" required disabled>
+              </label>
+            </fieldset>
+            <label class="toggle"><input id="fetch-replies" type="checkbox"> Lấy cả bình luận trả lời (reply)</label>
+            <label class="toggle"><input id="fetch-fast" type="checkbox" checked> Tăng tốc Apify (TikTok dùng meka.im · tự dự phòng clockworks)</label>
+            <div class="grid two">
+              <label>TikTok Actor<input id="actor-tiktok" placeholder="Mặc định: meka.im/tiktok-comments-scraper"></label>
+              <label>Facebook Actor<input id="actor-facebook" placeholder="apify/facebook-comments-scraper"></label>
+            </div>
+          </details>
+          <div class="source-actions">
+            <button id="fetch-comments" class="primary">Tải bình luận</button>
+            <button id="stop-fetch" hidden>Dừng tải</button>
+            <button type="button" id="choose-comments-file">Nhập Excel hoặc CSV</button>
+            <input id="comments-file" type="file" accept=".xlsx,.csv" hidden>
+            <button id="demo-comments" class="text-button">Thử với dữ liệu mẫu</button>
+          </div>
+          <progress id="fetch-progress" value="0" max="1" hidden></progress>
+          <pre id="fetch-log" class="log" aria-live="polite"></pre>
+          <div id="source-stats" class="stats" hidden></div>
+          <div id="source-next" class="footer-actions" hidden>
+            <button data-step="2" class="primary">Chọn điều kiện</button>
+          </div>
+        </section>
+        <section id="step-2" hidden>
+          <div class="grid rules-layout">
+            <div class="panel" id="rules-form">
+              <h2>Điều kiện tham gia</h2>
+              <label>Tên chương trình<input id="title" placeholder="Quà cuối tuần" maxlength="200"></label>
+              <label class="toggle"><input id="dry-run" type="checkbox"> Quay thử</label>
+              <label>Số người nhận giải
+                <input id="winner-count" type="number" min="1" max="50" value="1">
+              </label>
+              <label class="toggle"
+                ><input id="dedupe" type="checkbox" checked /> Mỗi tài khoản một
+                phiếu</label
+              >
+              <label class="toggle"
+                ><input id="include-replies" type="checkbox" /> Tính cả bình luận
+                trả lời (reply)</label
+              >
+              <label>Từ khóa hoặc hashtag
+                <input id="keywords" placeholder="#huiyi, chúc mừng" aria-describedby="keyword-help">
+                <small id="keyword-help">Ngăn cách bằng dấu phẩy. Để trống nếu không yêu cầu.</small>
+              </label>
+              <fieldset id="keyword-match" class="keyword-match" hidden>
+                <legend>Bình luận cần chứa</legend>
+                <label class="toggle"><input type="radio" name="keyword-match" checked> Ít nhất một từ khóa</label>
+                <label class="toggle"><input type="radio" name="keyword-match" id="keyword-match-all"> Tất cả từ khóa</label>
+              </fieldset>
+              <details class="options" id="advanced-rules">
+                <summary>Điều kiện nâng cao</summary>
+                <label class="toggle"><input id="is-public" type="checkbox" checked> Công khai chứng nhận khi lưu đợt quay thật</label>
+              <label
+                >Giữ bình luận<select id="dedupe-strategy">
+                  <option value="first">Sớm nhất</option>
+                  <option value="latest">Mới nhất</option>
+                </select></label
+              >
+              <label class="toggle"
+                ><input id="ignore-accents" type="checkbox" checked /> Bỏ dấu
+                tiếng Việt</label
+              >
+              <div class="grid two">
+                <label
+                  >Từ ngày / giờ<input
+                    id="date-from"
+                    type="datetime-local" /></label
+                ><label
+                  >Đến ngày / giờ<input id="date-to" type="datetime-local"
+                /></label>
+              </div>
+              <div class="rule-group">
+                <label
+                  >Chế độ Blacklist (Chặn người đã trúng)<select
+                    id="blacklist-mode"
+                  >
+                    <option value="all_active">
+                      Chặn tất cả người đã trúng
+                    </option>
+                    <option value="within_days">
+                      Chặn người trúng trong X ngày gần nhất
+                    </option>
+                    <option value="same_campaign">
+                      Chỉ chặn người đã trúng cùng chiến dịch
+                    </option>
+                    <option value="off">Không dùng Blacklist</option>
+                  </select>
+                  <small id="blacklist-mode-help" class="field-help"></small>
+                </label>
+                <label
+                  id="blacklist-days-wrap"
+                  class="conditional-field"
+                  hidden
+                >
+                  Chặn người đã trúng trong vòng
+                  <span class="input-unit">
+                    <input
+                      id="blacklist-days"
+                      type="number"
+                      min="1"
+                      value="30"
+                    />
+                    <span>ngày gần nhất</span>
+                  </span>
+                </label>
+                <label id="campaign-wrap" class="conditional-field" hidden>
+                  Tên nhóm chiến dịch
+                  <input
+                    id="campaign"
+                    placeholder="Ví dụ: Quà cuối năm"
+                    maxlength="200"
+                    aria-describedby="campaign-help"
+                  />
+                  <small id="campaign-help" class="field-help"
+                    >Nhập cùng một tên giữa các đợt quay để chỉ chặn người đã
+                    trúng trong chiến dịch này.</small
+                  >
+                </label>
+                <button id="sync-blacklist" type="button">
+                  ↻ Đồng bộ lại Blacklist
+                </button>
+              </div>
+              <label
+                >Loại tài khoản chủ kênh / nhân viên<textarea
+                  id="hosts"
+                  rows="2"
+                  placeholder="Ví dụ: @huiyi_official hoặc dán link trang cá nhân (mỗi dòng 1 tài khoản)"
+                ></textarea>
+                <small class="field-help"
+                  >Dùng để loại nick của shop / page hay vào bình luận, tránh
+                  quay trúng người nhà.</small
+                ></label
+              ><label
+                >Loại riêng từng người trong đợt này<textarea
+                  id="excluded"
+                  rows="2"
+                  placeholder="Nhập @username hoặc link trang cá nhân (mỗi dòng 1 người)"
+                ></textarea>
+                <small class="field-help"
+                  >Chỉ loại trong đợt quay này, không lưu vào Blacklist. Khi bấm
+                  nút “Loại” ở bảng bên phải, hệ thống cũng tự thêm vào ô
+                  này.</small
+                ></label
+              >
+              </details>
+            </div>
+            <div class="panel preview-panel">
+              <h2>Xem trước danh sách</h2>
+              <div id="preview-stats" class="stats"></div>
+              <p id="shortage" class="notice"></p>
+              <label
+                >Tìm người tham gia<input
+                  id="preview-search"
+                  type="search"
+                  placeholder="Tên hoặc bình luận…"
+              /></label>
+              <div class="table-wrap">
+                <table>
+                  <thead>
+                    <tr>
+                      <th>Tài khoản</th>
+                      <th>Bình luận</th>
+                      <th></th>
+                    </tr>
+                  </thead>
+                  <tbody id="eligible-table"></tbody>
+                </table>
+              </div>
+              <details>
+                <summary>Bình luận bị loại & lý do</summary>
+                <div id="rejected-list" class="rejected-list"></div>
+              </details>
+              <div class="footer-actions">
+                <button data-step="1">← Nguồn</button
+                ><button data-step="3" class="primary">Đến sân khấu →</button>
+              </div>
+            </div>
+          </div>
+        </section>
+        <section id="step-3" hidden>
+          <div id="stage" class="stage" data-phase="ready">
+            <div class="stage-rays" aria-hidden="true"></div>
+            <div class="stage-flash" aria-hidden="true"></div>
+            <canvas id="stage-fx" class="stage-fx" aria-hidden="true"></canvas>
+            <div class="stage-toolbar">
+              <span class="stage-label">Sân khấu quay thưởng</span>
+              <div class="stage-toolbar-actions">
+                <button id="record-toggle" type="button" aria-pressed="true" title="Tự động quay màn hình làm bằng chứng khi bắt đầu quay">⏺ Quay màn hình</button>
+                <button id="sound-toggle" type="button" aria-pressed="true" title="Bật / tắt âm thanh hiệu ứng">🔊 Âm thanh</button>
+                <button id="fullscreen" type="button" aria-pressed="false">⛶ Toàn màn hình</button>
+              </div>
+            </div>
+            <div class="stage-heading">
+              <h2 id="stage-title">Quay thưởng</h2>
+              <p id="stage-status" class="stage-status" role="status">Sẵn sàng</p>
+            </div>
+            <div class="stage-content">
+              <div class="stage-display">
+                <div id="stage-shuffle" class="stage-shuffle" hidden>
+                  <article id="stage-ticket" class="stage-ticket">
+                    <div class="stage-ticket-rank"></div>
+                    <div class="stage-ticket-avatar">
+                      <span class="stage-ticket-initials" aria-hidden="true"></span>
+                      <img class="stage-ticket-image" alt="" referrerpolicy="no-referrer" hidden>
+                    </div>
+                    <h3 class="stage-ticket-name"></h3>
+                    <p class="stage-ticket-source"></p>
+                    <blockquote class="stage-ticket-comment"></blockquote>
+                    <div class="stage-ticket-actions"></div>
+                  </article>
+                  <div id="stage-clock" class="stage-clock" aria-hidden="true">
+                    <div class="stage-clock-ring">
+                      <span id="stage-count" class="stage-count">3</span>
+                    </div>
+                    <progress id="stage-progress" value="0" max="1"></progress>
+                  </div>
+                </div>
+                <div id="stage-name" class="stage-name">✦</div>
+              </div>
+              <div id="stage-results" class="stage-winners"></div>
+            </div>
+            <div class="stage-footer">
+              <p id="stage-subtitle" class="stage-subtitle">Người trúng sẽ xuất hiện tại đây.</p>
+              <div class="stage-controls">
+                <label>Đếm ngược
+                  <select id="countdown">
+                    <option value="3">3 giây</option>
+                    <option value="5">5 giây</option>
+                    <option value="10">10 giây</option>
+                  </select>
+                </label>
+                <button id="start-draw" class="primary">Bắt đầu quay</button>
+              </div>
+              <button id="reroll-spotlight" class="stage-reroll" type="button" hidden>↻ Quay lại vị trí này</button>
+              <button id="skip-reveal" class="stage-skip" type="button" hidden>Hiện kết quả ngay</button>
+              <button id="go-to-results" type="button" class="primary" hidden>Hoàn tất & lưu kết quả</button>
+            </div>
+          </div>
+          <div class="footer-actions">
+            <button data-step="2">← Điều kiện</button>
+          </div>
+        </section>
+      </section>
+      <section id="tab-blacklist" class="panel" hidden>
+        <div class="section-heading">
+          <div>
+            <p class="eyebrow">WINNER BLACKLIST</p>
+            <h1>Quản lý tài khoản đã trúng</h1>
+          </div>
+          <button id="blacklist-add">+ Thêm thủ công</button>
+        </div>
+        <div class="toolbar">
+          <input
+            id="blacklist-search"
+            type="search"
+            placeholder="Tên, định danh, chiến dịch…"
+            aria-label="Tìm Blacklist"
+          /><select id="blacklist-platform" aria-label="Nền tảng">
+            <option value="">Tất cả nền tảng</option>
+            <option>tiktok</option>
+            <option>facebook</option>
+            <option>manual</option></select
+          ><select id="blacklist-status" aria-label="Trạng thái">
+            <option value="active">Đang chặn</option>
+            <option value="expired">Hết hạn</option>
+            <option value="unbanned">Đã gỡ</option></select
+          ><button id="blacklist-refresh">↻ Đồng bộ</button
+          ><button id="blacklist-export">Xuất Excel</button
+          ><label class="button"
+            >Nhập Excel / CSV<input
+              id="blacklist-file"
+              type="file"
+              accept=".xlsx,.csv"
+              hidden
+          /></label>
+        </div>
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>Tài khoản</th>
+                <th>Nền tảng</th>
+                <th>Chiến dịch</th>
+                <th>Ngày thêm / Hết hạn</th>
+                <th>Lý do</th>
+                <th>Thao tác</th>
+              </tr>
+            </thead>
+            <tbody id="blacklist-table"></tbody>
+          </table>
+        </div>
+      </section>
+      <section id="tab-history" class="panel" hidden>
+        <div class="section-heading">
+          <div>
+            <p class="eyebrow">DRAW ARCHIVE</p>
+            <h1>Lịch sử đợt quay</h1>
+          </div>
+          <button id="history-refresh">↻ Tải lịch sử</button>
+        </div>
+        <div class="toolbar">
+          <input
+            id="history-search"
+            type="search"
+            placeholder="Tên sự kiện, mã quay, chiến dịch…"
+            aria-label="Tìm lịch sử"
+          /><label class="toggle"
+            ><input id="history-dry" type="checkbox" /> Hiện quay nháp</label
+          >
+        </div>
+        <div id="history-list" class="grid two"></div>
+      </section>
+      <div id="notice" class="notice" role="status" aria-live="polite" hidden></div>
+    </main>
+    <dialog id="auth-dialog" aria-labelledby="auth-title">
+      <div class="section-heading">
+        <h2 id="auth-title">Đăng nhập nhân sự</h2>
+        <button type="button" data-close aria-label="Đóng">✕</button>
+      </div>
+      <div id="auth-needs-setup" hidden>
+        <p class="muted">Chưa cấu hình Supabase. Hãy điền <code>DEFAULT_SUPABASE_URL</code> và <code>DEFAULT_SUPABASE_ANON_KEY</code> trong <code>giveaway/config.js</code>.</p>
+      </div>
+      <form id="auth-form">
+        <label
+          >Email<input
+            id="email"
+            type="email"
+            required
+            autocomplete="username" /></label
+        ><label
+          >Mật khẩu<input
+            id="password"
+            type="password"
+            required
+            autocomplete="current-password" /></label
+        ><button class="primary">Đăng nhập</button>
+      </form>
+    </dialog>
+    <dialog id="blacklist-dialog">
+      <form id="blacklist-form">
+        <div class="section-heading">
+          <h2>Thêm vào Blacklist</h2>
+          <button type="button" data-close>✕</button>
+        </div>
+        <label
+          >Nền tảng<select id="manual-platform">
+            <option>tiktok</option>
+            <option>facebook</option>
+            <option>manual</option>
+          </select></label
+        ><label>Username<input id="manual-username" /></label
+        ><label
+          >User key · ưu tiên ID<input
+            id="manual-key"
+            placeholder="uid:123 hoặc fbid:123" /></label
+        ><label>Tên hiển thị<input id="manual-name" /></label
+        ><label>Profile URL<input id="manual-profile" type="url" /></label
+        ><label>Chiến dịch<input id="manual-campaign" /></label
+        ><label
+          >Lý do<input
+            id="manual-reason"
+            value="Đã trúng thưởng"
+            required /></label
+        ><label
+          >Hết hạn · bỏ trống để chặn vĩnh viễn<input
+            id="manual-expiry"
+            type="datetime-local" /></label
+        ><button class="primary">Lưu Blacklist</button>
+      </form>
+    </dialog>
+  <dialog id="result-dialog" class="result-dialog" aria-labelledby="result-heading">
+    <button type="button" class="result-close" data-close aria-label="Đóng">✕</button>
+    <div class="result-hero">
+      <div id="result-check" class="result-check" aria-hidden="true">
+        <svg viewBox="0 0 52 52" width="32" height="32" fill="none">
+          <path class="result-check-path" d="M14 27.2l8.2 8.2L38.5 18" stroke="currentColor" stroke-width="4.5" stroke-linecap="round" stroke-linejoin="round"/>
+        </svg>
+      </div>
+      <h2 id="result-heading">Đã lưu kết quả!</h2>
+      <p id="draw-meta" class="muted">Chưa có kết quả quay.</p>
+    </div>
+    <div id="winner-results" class="result-list"></div>
+    <div id="result-share-box" class="result-share-box" hidden>
+      <div class="result-share-row">
+        <div>
+          <strong>Mã kết quả</strong>
+          <p class="muted">Dùng để tra cứu công khai</p>
+        </div>
+        <div class="result-pill-group">
+          <code id="result-code" class="result-code-pill"></code>
+          <button id="copy-code" type="button" class="copy-icon-btn">Sao chép</button>
+        </div>
+      </div>
+      <div class="result-share-row">
+        <div>
+          <strong>Link chứng nhận</strong>
+          <p class="muted">Gửi cho người tham gia xem kết quả</p>
+        </div>
+        <div class="result-pill-group">
+          <a id="result-link" class="result-link-pill" target="_blank" rel="noopener noreferrer"></a>
+          <button id="copy-certificate" type="button" class="copy-icon-btn">Sao chép</button>
+        </div>
+      </div>
+    </div>
+    <div class="result-actions">
+      <button id="save-draw" class="primary" hidden>Lưu lên Supabase</button>
+      <button id="download-video" class="primary" hidden>↓ Tải video bằng chứng</button>
+      <button id="export-draw">↓ Excel</button>
+      <button data-image="post">↓ Ảnh kết quả</button>
+    </div>
+    <div class="result-footer">
+      <button id="new-draw" class="text-button">↻ Đợt quay mới</button>
+      <button type="button" data-close>Đóng</button>
+    </div>
+  </dialog>
+  <dialog id="secrets-dialog" class="secrets-dialog">
+    <form id="secrets-form">
+      <h2>Kho Key nội bộ (Supabase)</h2>
+      <p class="muted">
+        Quản lý <strong>Apify Keys</strong> và <strong>Facebook Graph Token</strong> trên bảng
+        <code>studio_secrets</code> (chỉ nhân sự đã đăng nhập mới đọc được). Tự đồng bộ sang cả
+        Giveaway Studio &amp; Tracker khi đăng nhập ở bất kỳ máy nào.
+      </p>
+      <div class="toolbar">
+        <button type="button" id="secrets-add-apify">+ Thêm Apify Key</button>
+        <button type="button" id="secrets-load-local">↻ Lấy key trên máy</button>
+        <button type="button" id="secrets-import-btn">↑ Nhập .json</button>
+        <input id="secrets-file" type="file" accept=".json,application/json" hidden />
+        <button type="button" id="secrets-export">↓ Xuất .json</button>
+      </div>
+      <div class="secrets-section-title">
+        <strong>Danh sách Apify Key</strong>
+        <span id="secrets-apify-count" class="pill">0 key</span>
+      </div>
+      <div class="table-wrap secrets-table-wrap">
+        <table class="secrets-table">
+          <thead>
+            <tr>
+              <th style="width: 34px">#</th>
+              <th style="width: 34%">Tên gợi nhớ</th>
+              <th>Apify Token</th>
+              <th></th>
+            </tr>
+          </thead>
+          <tbody id="secrets-apify-table"></tbody>
+        </table>
+      </div>
+      <label class="secrets-fb-field">
+        Facebook Graph Token (System User / Page Access Token)
+        <div class="fb-token-row">
+          <input
+            id="secrets-fb-token"
+            type="password"
+            autocomplete="off"
+            placeholder="Dán Facebook Token (bỏ trống nếu chưa dùng)"
+          />
+          <button type="button" id="secrets-fb-toggle" title="Hiện hoặc ẩn Token">👁</button>
+        </div>
+      </label>
+      <div class="toolbar secrets-footer">
+        <button id="secrets-save" class="primary">Lưu lên Supabase &amp; áp dụng</button>
+        <button type="button" data-close>Đóng</button>
+      </div>
+    </form>
+  </dialog>
+  <dialog id="action-dialog"><form id="action-form"><h2 id="action-title">Xác nhận</h2><label id="action-label">Lý do<input id="action-note" required></label><div class="toolbar"><button id="action-submit" class="primary">Tiếp tục</button><button id="action-cancel" type="button">Hủy</button></div></form></dialog>
+  </body>
+</html>
