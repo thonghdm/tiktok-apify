@@ -54,7 +54,7 @@ test("fetchPostComments paginates with cursors.after, respects filter=toplevel v
               id: "c1",
               message: "Tham gia #huiyi @banbe",
               created_time: "2026-12-05T10:00:00+0000",
-              from: { id: "10001", name: "Ngọc Anh" },
+              from: { id: "10001", name: "Ngọc Anh", picture: { data: { url: "https://platform-lookaside.fbsbx.com/pic/10001.jpg" } } },
               permalink_url: "https://www.facebook.com/huiyitea/posts/999?comment_id=c1",
               like_count: 5,
             },
@@ -89,7 +89,10 @@ test("fetchPostComments paginates with cursors.after, respects filter=toplevel v
   assert.equal(result.missingAuthorCount, 1);
 
   assert.equal(result.comments[0].user_key, "fbid:10001");
+  assert.equal(result.comments[0].username, "", "PSID must not be shown as @username");
   assert.equal(result.comments[0].display_name, "Ngọc Anh");
+  assert.equal(result.comments[0].avatar_url, "https://platform-lookaside.fbsbx.com/pic/10001.jpg");
+  assert.equal(result.comments[0].profile_url, "", "PSID must not be turned into a broken facebook.com/<PSID> URL");
   assert.equal(result.comments[0].is_reply, false);
   assert.equal(result.comments[0].comment_url, "https://www.facebook.com/huiyitea/posts/999?comment_id=c1");
   assert.equal(result.comments[0].likes_count, 5);
@@ -155,4 +158,39 @@ test("fetchManagedPages returns clear Vietnamese errors on expired token (190)",
     }),
     /Token không hợp lệ hoặc đã hết hạn/
   );
+});
+
+test("GiveawayUI hides username for Facebook while keeping @username for TikTok and rendering avatars", () => {
+  const UI = require("../giveaway/ui.js");
+  assert.equal(UI.displayHandle({ platform: "facebook", username: "1570345786142626" }), "");
+  assert.equal(UI.displayHandle({ platform: "facebook", username: "shop.kass" }), "");
+  assert.equal(UI.displayHandle({ platform: "tiktok", username: "@huiyitea" }), "@huiyitea");
+
+  const fbCard = UI.winnerCard({
+    role: "winner",
+    rank_order: 1,
+    platform: "facebook",
+    username: "1570345786142626",
+    display_name: "SHOP KASS",
+    avatar_url: "https://platform-lookaside.fbsbx.com/pic/1.jpg",
+    comment_text: "hello",
+    comment_url: "https://www.facebook.com/post/1?comment_id=2",
+    status: "confirmed",
+  });
+  assert.ok(!fbCard.includes("1570345786142626"), "Facebook card must not show PSID/username");
+  assert.ok(fbCard.includes("https://platform-lookaside.fbsbx.com/pic/1.jpg"), "Facebook card must render avatar");
+
+  const ttCard = UI.winnerCard({
+    role: "winner",
+    rank_order: 1,
+    platform: "tiktok",
+    username: "linh_chi",
+    display_name: "Linh Chi",
+    avatar_url: "https://p16-sign.tiktokcdn.com/avt.jpg",
+    profile_url: "https://www.tiktok.com/@linh_chi",
+    comment_text: "tham gia",
+    status: "confirmed",
+  });
+  assert.ok(ttCard.includes("@linh_chi"), "TikTok card must keep @username");
+  assert.ok(ttCard.includes("https://www.tiktok.com/@linh_chi"), "TikTok card must keep profile link");
 });

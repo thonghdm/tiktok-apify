@@ -218,7 +218,9 @@
     const commentId = String(item.id || "").trim();
     const commentText = String(item.message || "");
     const postUrl = String(fallbackPostUrl || "");
-    const profileUrl = fromId ? `https://www.facebook.com/${encodeURIComponent(fromId)}` : "";
+    // Note: Graph API from.id on Page comments is a Page-Scoped ID (PSID) — ideal for stable deduplication & Blacklist,
+    // but https://www.facebook.com/<PSID> is not a valid public profile URL. Use explicit from.link only if returned.
+    const profileUrl = String(from.link || "").trim();
     const commentUrl = String(item.permalink_url || "").trim() || (postUrl && commentId ? (() => {
       try {
         const u = new URL(postUrl);
@@ -234,15 +236,17 @@
         ? Engine.buildUserKey("facebook", { display_name: fromName, username: fromName, profile_url: profileUrl })
         : `fb_anon:${commentId || JSON.stringify([commentText, item.created_time])}`;
 
+    const avatarUrl = String(from.picture?.data?.url || (typeof from.picture === "string" ? from.picture : "")).trim();
+
     return {
       id: commentId || JSON.stringify(["facebook", postUrl, userKey, commentText, item.created_time]),
       platform: "facebook",
       post_url: postUrl,
       user_key: userKey,
-      username: fromId || (fromName ? Engine.normalizeText(fromName, true).replace(/\s+/g, ".") : "an_danh"),
+      username: "",
       display_name: fromName || (fromId ? `FB #${fromId}` : "Người dùng Facebook (ẩn tên)"),
       profile_url: profileUrl,
-      avatar_url: "",
+      avatar_url: avatarUrl,
       comment_text: commentText,
       comment_url: commentUrl,
       commented_at: parseIsoDate(item.created_time),
@@ -260,7 +264,8 @@
     const requested = Number(options.maxCommentsPerPost);
     const limit = Number.isSafeInteger(requested) && requested > 0 ? requested : null;
     const filter = includeReplies ? "stream" : "toplevel";
-    const fields = "id,message,created_time,from{id,name},permalink_url,like_count,parent{id},message_tags";
+    let fields = "id,message,created_time,from{id,name,picture.type(large)},permalink_url,like_count,parent{id},message_tags";
+    const fallbackFields = "id,message,created_time,from{id,name},permalink_url,like_count,parent{id},message_tags";
 
     const comments = [];
     const seen = new Set();
@@ -279,7 +284,16 @@
         limit: String(batchLimit),
       });
       if (after) params.set("after", after);
-      const data = await graphGet(`/${encodeURIComponent(postId)}/comments?${params.toString()}`, page.access_token, options);
+      let data;
+      try {
+        data = await graphGet(`/${encodeURIComponent(postId)}/comments?${params.toString()}`, page.access_token, options);
+      } catch (error) {
+        if (error.name !== "AbortError" && fields !== fallbackFields && String(error.message || "").toLowerCase().includes("picture")) {
+          fields = fallbackFields;
+          continue;
+        }
+        throw error;
+      }
       const rows = Array.isArray(data.data) ? data.data : [];
       pageIndex++;
 

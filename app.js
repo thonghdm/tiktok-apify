@@ -1307,31 +1307,7 @@
     }
   }
 
-  function refreshHistoryDropdown() {
-    const sel = $("historySelect");
-    if (sessionReports.length === 0) {
-      sel.classList.add("hidden");
-      return;
-    }
-    sel.classList.remove("hidden");
-    sel.innerHTML =
-      `<option value="">Lịch sử phiên (${sessionReports.length})</option>` +
-      sessionReports
-        .map((r, i) => {
-          const pCfg = window.TikTokApify.getPlatformConfig(
-            r.platform || "tiktok",
-          );
-          const unit = window.TikTokApify.isFacebookPlatform(r.platform)
-            ? "page"
-            : "kênh";
-          return (
-            `<option value="${i}" ${r === currentReport ? "selected" : ""}>` +
-            `[${pCfg.shortLabel}] ${(r.started_at || "").slice(11, 16)} · ${r.total_channels} ${unit} (${isoToDmy(r.start_date)} → ${isoToDmy(r.end_date)}) [${r.status}]` +
-            `</option>`
-          );
-        })
-        .join("");
-  }
+  function refreshHistoryDropdown() {}
 
   function logChannelDone(report, summary) {
     const platform = report.platform || "tiktok";
@@ -2465,16 +2441,6 @@
     $("postsLoadMoreBtn").addEventListener("click", () => {
       postsVisibleLimit += POSTS_PAGE_SIZE;
       renderActiveTable();
-    });
-
-    $("historySelect").addEventListener("change", (e) => {
-      const idx = parseInt(e.target.value, 10);
-      if (Number.isNaN(idx) || !sessionReports[idx]) return;
-      resetTableFilters();
-      currentReport = sessionReports[idx];
-      updateSortOptions(currentReport.platform || "tiktok");
-      renderProgress(currentReport);
-      renderResults(currentReport);
     });
   }
 

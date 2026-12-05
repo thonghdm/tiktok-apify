@@ -4,7 +4,7 @@
   const UI = window.GiveawayUI, X = window.GiveawayExport, Comments = window.GiveawayComments, FbGraph = window.GiveawayFacebookGraph;
   const DRAFT_KEY = "giveaway_studio_pending_result";
   let comments = [], sources = [], blacklist = [], blacklistReady = false, history = [], current = null;
-  let fbPages = [], fbPostsByPage = new Map();
+  let fbPages = [];
   let preview = E.filterComments([], [], {}), service = null, session = null, aborter = null, drawing = false;
   let stagePresentation = null, spotlightWinnerId = null;
   let loadedSource = null, draftPending = false;
@@ -172,8 +172,18 @@
     $("shortage").textContent = changed ? "Quay lại bước Bài viết để tải bình luận cho nguồn mới." : needsBlacklist ? "Đăng nhập để kiểm tra Blacklist trước khi quay thật." : "Số người đủ điều kiện ít hơn số vị trí.";
     const search = E.normalizeText($("preview-search").value), list = preview.eligible.filter(c => E.normalizeText(`${c.display_name} ${c.username} ${c.comment_text}`).includes(search));
     $("eligible-table").innerHTML = list.slice(0, 200).map(c => {
-      const cmtLink = UI.link(c.comment_url || c.post_url, "Xem cmt");
-      return `<tr><td>${UI.escape(c.display_name || c.username)}<br><span class="muted">${UI.escape(c.platform)} · ${UI.escape(c.username)}</span></td><td>${UI.escape(c.comment_text)}${cmtLink ? `<br><span class="table-cmt-link">${cmtLink}</span>` : ""}</td><td><button data-exclude="${UI.escape(c.user_key)}">Loại</button></td></tr>`;
+      const name = c.display_name || c.username || c.user_key;
+      const initials = name ? name.trim().split(/\s+/).slice(0, 2).map(part => Array.from(part)[0]).join("").toUpperCase() : "✦";
+      const avatar = UI.safeUrl(c.avatar_url);
+      const profileUrl = UI.safeUrl(c.profile_url);
+      const imgTag = avatar ? `<img src="${UI.escape(avatar)}" alt="" loading="lazy" referrerpolicy="no-referrer" onerror="this.remove()">` : "";
+      const nameHtml = profileUrl
+        ? `<a class="table-user-name" href="${UI.escape(profileUrl)}" target="_blank" rel="noopener noreferrer" title="Mở trang cá nhân">${UI.escape(name)}</a>`
+        : `<strong class="table-user-name">${UI.escape(name)}</strong>`;
+      const handle = UI.displayHandle(c);
+      const subLabel = handle ? `${c.platform} · ${handle}` : c.platform;
+      const cmtLink = UI.link(c.platform === "tiktok" ? (c.post_url || c.comment_url) : (c.comment_url || c.post_url), c.platform === "tiktok" ? "Xem video" : "Xem cmt");
+      return `<tr><td><div class="table-user"><div class="table-avatar"><span>${UI.escape(initials)}</span>${imgTag}</div><div class="table-user-meta">${nameHtml}<span class="muted">${UI.escape(subLabel)}</span></div></div></td><td>${UI.escape(c.comment_text)}${cmtLink ? `<br><span class="table-cmt-link">${cmtLink}</span>` : ""}</td><td><button data-exclude="${UI.escape(c.user_key)}">Loại</button></td></tr>`;
     }).join("") || '<tr><td colspan="3">Chưa có bình luận hợp lệ.</td></tr>';
     $("rejected-list").innerHTML = preview.rejected.slice(0, 200).map(r => `<p><b>${UI.escape(r.comment.display_name || r.comment.username)}</b> · ${UI.escape(r.reason_label)}</p>`).join("");
     if (list.length > 200) $("rejected-list").insertAdjacentHTML("beforeend", '<p>Preview hiển thị tối đa 200 dòng; toàn bộ phiếu vẫn được dùng khi quay và xuất Excel.</p>');
@@ -234,11 +244,9 @@
       keyVerifyCache.clear();
       renderApifyStatus();
       if (applied.facebook_graph_token && FbGraph) {
-        connectFbGraph(applied.facebook_graph_token, true).catch(() => renderFbGraphState());
+        connectFbGraph(applied.facebook_graph_token).catch(() => { fbPages = []; });
       } else {
         fbPages = [];
-        fbPostsByPage.clear();
-        renderFbGraphState();
       }
       if (!silent) notice("Đã đồng bộ Kho Key từ Supabase.", "success");
       return applied;
@@ -422,14 +430,15 @@
       const initials = name ? name.trim().split(/\s+/).slice(0, 2).map(part => Array.from(part)[0]).join("").toUpperCase() : "✦";
       const avatar = UI.safeUrl(w.avatar_url);
       const profile = UI.safeUrl(w.profile_url);
-      const cmtUrl = UI.safeUrl(w.comment_url || w.post_url);
-      const handle = w.username ? `@${w.username}` : w.platform;
+      const cmtUrl = UI.safeUrl(w.platform === "tiktok" ? (w.post_url || w.comment_url) : (w.comment_url || w.post_url));
+      const cmtLabel = w.platform === "tiktok" ? "Xem video ↗" : "Bình luận ↗";
+      const handle = UI.displayHandle(w);
       const imgTag = avatar ? `<img src="${UI.escape(avatar)}" alt="" referrerpolicy="no-referrer" onerror="this.remove()">` : "";
       const links = [
-        cmtUrl ? `<a class="result-item-link" href="${UI.escape(cmtUrl)}" target="_blank" rel="noopener noreferrer">Bình luận ↗</a>` : "",
+        cmtUrl ? `<a class="result-item-link" href="${UI.escape(cmtUrl)}" target="_blank" rel="noopener noreferrer">${cmtLabel}</a>` : "",
         profile ? `<a class="result-item-link result-item-link-muted" href="${UI.escape(profile)}" target="_blank" rel="noopener noreferrer">Profile ↗</a>` : "",
       ].filter(Boolean).join("");
-      return `<div class="result-item"><div class="result-avatar-wrap"><div class="result-avatar"><span>${UI.escape(initials)}</span>${imgTag}</div><span class="result-rank">#${Number(w.rank_order)}</span></div><div class="result-item-body"><div class="result-item-top"><strong>${UI.escape(name)}</strong><span>${UI.escape(handle)}</span></div>${w.comment_text ? `<div class="result-item-comment">${UI.escape(w.comment_text)}</div>` : ""}</div>${links ? `<div class="result-item-links">${links}</div>` : ""}</div>`;
+      return `<div class="result-item"><div class="result-avatar-wrap"><div class="result-avatar"><span>${UI.escape(initials)}</span>${imgTag}</div><span class="result-rank">#${Number(w.rank_order)}</span></div><div class="result-item-body"><div class="result-item-top"><strong>${UI.escape(name)}</strong>${handle ? `<span>${UI.escape(handle)}</span>` : ""}</div>${w.comment_text ? `<div class="result-item-comment">${UI.escape(w.comment_text)}</div>` : ""}</div>${links ? `<div class="result-item-links">${links}</div>` : ""}</div>`;
     }).join("") || '<div class="result-item"><span class="muted">Chưa có vị trí nào.</span></div>';
   }
   const sortedWinners = rows => rows.slice().sort((a,b) => (a.role === "winner" ? 0 : 1) - (b.role === "winner" ? 0 : 1) || a.rank_order - b.rank_order);
@@ -445,17 +454,29 @@
       renderResults();
       return;
     }
-    if (!current.saved) {
-      await db().saveDrawOutcome(current.draw, current.winners, current.preview?.eligible);
-      current.saved = true; persist();
+    setFetchOverlay(true, {
+      title: "Đang lưu kết quả…",
+      status: "Đang lưu dữ liệu lên Supabase…",
+      showTimer: false,
+      showCancel: false,
+    });
+    try {
+      if (!current.saved) {
+        await db().saveDrawOutcome(current.draw, current.winners, current.preview?.eligible);
+        current.saved = true; persist();
+      }
+      setFetchOverlayStatus("Đang xác nhận người trúng & cập nhật Blacklist…");
+      const detail = await db().fetchDrawDetail(current.draw.id);
+      const pending = activeWinners(detail.winners).filter(w => w.status !== "confirmed");
+      for (const w of pending) {
+        await db().updateWinnerStatus(w.id, "confirmed", "Tự động lưu Blacklist vĩnh viễn", null);
+      }
+      setFetchOverlayStatus("Đang đồng bộ lịch sử & chứng nhận…");
+      await Promise.all([reloadCurrent(), syncBlacklist(), syncHistory()]);
+      notice("Đã lưu kết quả lên Supabase & thêm vào Blacklist vĩnh viễn.", "success");
+    } finally {
+      setFetchOverlay(false);
     }
-    const detail = await db().fetchDrawDetail(current.draw.id);
-    const pending = activeWinners(detail.winners).filter(w => w.status !== "confirmed");
-    for (const w of pending) {
-      await db().updateWinnerStatus(w.id, "confirmed", "Tự động lưu Blacklist vĩnh viễn", null);
-    }
-    await Promise.all([reloadCurrent(), syncBlacklist(), syncHistory()]);
-    notice("Đã lưu kết quả lên Supabase & thêm vào Blacklist vĩnh viễn.", "success");
   }
   const keyVerifyCache = new Map();
   async function verifiedPool() {
@@ -512,8 +533,38 @@
     if (apify) cacheCommentsSession(result, options, true);
     updateSources();
   }
+  function setFetchOverlayStatus(text) {
+    const overlay = $("fetch-overlay");
+    if (overlay && !overlay.hidden && $("fetch-overlay-status") && text) {
+      $("fetch-overlay-status").textContent = text;
+    }
+  }
+  function setFetchOverlay(open, options = {}) {
+    const overlay = $("fetch-overlay");
+    if (!overlay) return;
+    if (open) {
+      const openDialog = typeof document.querySelector === "function" ? document.querySelector("dialog[open]") : null;
+      if (openDialog && typeof openDialog.append === "function" && overlay.parentElement !== openDialog) {
+        openDialog.append(overlay);
+      } else if (!openDialog && document.body && typeof document.body.append === "function" && overlay.parentElement !== document.body) {
+        document.body.append(overlay);
+      }
+      if ($("fetch-overlay-title")) $("fetch-overlay-title").textContent = options.title || "Đang tải bình luận…";
+      if ($("fetch-overlay-status")) $("fetch-overlay-status").textContent = options.status || "Vui lòng đợi trong giây lát…";
+      if ($("fetch-overlay-meta")) $("fetch-overlay-meta").hidden = options.showTimer === false;
+      if ($("fetch-overlay-timer")) $("fetch-overlay-timer").textContent = "0s";
+      if ($("fetch-overlay-cancel")) $("fetch-overlay-cancel").hidden = options.showCancel === false;
+    } else if (document.body && typeof document.body.append === "function" && overlay.parentElement !== document.body) {
+      document.body.append(overlay);
+    }
+    overlay.hidden = !open;
+    if (document.body?.style) document.body.style.overflow = open ? "hidden" : "";
+  }
   function log(event) {
-    if (event.message) $("fetch-log").textContent += `${event.message}\n`;
+    if (event.message) {
+      $("fetch-log").textContent += `${event.message}\n`;
+      setFetchOverlayStatus(event.message);
+    }
     if (event.completed !== undefined) $("fetch-progress").value = event.completed;
     if (event.runs) {
       const known = event.runs.filter(run => typeof run.usageTotalUsd === "number");
@@ -533,15 +584,19 @@
       await stopScreenRecording();
     }
     await exitStageFullscreen();
-    openResultDialog();
     if (!$("save-draw").dataset.busy) {
       if (current.draw.is_dry_run) {
         await saveCurrent();
       } else if (session && (!current.saved || activeWinners(current.winners).some(w => w.status !== "confirmed"))) {
         try { await saveCurrent(); }
-        catch (error) { notice(`Kết quả đã giữ trên trình duyệt. ${error.message} Bấm Lưu lên Supabase.`, "error"); }
+        catch (error) {
+          openResultDialog();
+          notice(`Kết quả đã giữ trên trình duyệt. ${error.message} Bấm Lưu lên Supabase.`, "error");
+          return;
+        }
       }
     }
+    openResultDialog();
   });
   document.querySelectorAll("[data-tab]").forEach(button => button.addEventListener("click", () => tab(button.dataset.tab)));
   document.querySelectorAll("[data-close]").forEach(button => button.addEventListener("click", () => {
@@ -563,11 +618,9 @@
     await db().signOut();
     C.clearStudioSecrets?.();
     fbPages = [];
-    fbPostsByPage.clear();
     keyVerifyCache.clear();
     await refreshAuth();
     renderApifyStatus();
-    renderFbGraphState();
     $("header-account").open = false;
     notice("Đã đăng xuất và xóa key khỏi phiên hiện tại.");
   });
@@ -681,12 +734,10 @@
     keyVerifyCache.clear();
     renderApifyStatus();
     if (toSave.facebook_graph_token && FbGraph) {
-      await connectFbGraph(toSave.facebook_graph_token, true).catch(() => renderFbGraphState());
+      await connectFbGraph(toSave.facebook_graph_token).catch(() => { fbPages = []; });
     } else {
       C.saveFacebookToken("");
       fbPages = [];
-      fbPostsByPage.clear();
-      renderFbGraphState();
     }
     clearDialogNotice($("secrets-dialog"));
     $("secrets-dialog").close();
@@ -714,111 +765,13 @@
   $("comment-mode").addEventListener("change", updateCommentLimit);
   window.addEventListener("pageshow", updateCommentLimit);
   updateCommentLimit();
-  function renderFbGraphState() {
-    const connected = fbPages.length > 0;
-    $("fb-graph-box").hidden = !connected;
-    const badge = $("fb-graph-badge");
-    badge.hidden = !connected;
-    badge.textContent = connected ? `Đã kết nối · ${fbPages.length} Fanpage` : "";
-    $("fb-picker").hidden = !connected;
-    if (connected) {
-      const prevPageId = $("fb-page-select").value;
-      $("fb-page-select").innerHTML = fbPages.map(p => `<option value="${UI.escape(p.id)}">${UI.escape(p.name)}</option>`).join("");
-      if (fbPages.some(p => p.id === prevPageId)) $("fb-page-select").value = prevPageId;
-      const posts = fbPostsByPage.get($("fb-page-select").value) || [];
-      $("fb-post-select").innerHTML = posts.length
-        ? posts.map(post => `<option value="${UI.escape(post.id)}">${UI.escape(post.label)}</option>`).join("")
-        : '<option value="">Chưa có bài viết nào trên Fanpage này</option>';
-      $("fb-fetch-post").disabled = !posts.length;
-    } else {
-      $("fb-page-select").innerHTML = "";
-      $("fb-post-select").innerHTML = "";
-    }
-  }
-  async function loadFbPostsForSelectedPage(force = false) {
-    if (!FbGraph || !fbPages.length) return;
-    const pageId = $("fb-page-select").value || fbPages[0].id;
-    const page = fbPages.find(p => p.id === pageId) || fbPages[0];
-    if (!page) return;
-    if (!force && fbPostsByPage.has(page.id)) {
-      renderFbGraphState();
-      return;
-    }
-    const posts = await FbGraph.fetchPagePosts(page, { limit: 25 });
-    fbPostsByPage.set(page.id, posts);
-    renderFbGraphState();
-  }
-  async function connectFbGraph(rawToken, silent = false) {
-    if (!FbGraph) throw new Error("Thiếu module Facebook Graph API.");
+  async function connectFbGraph(rawToken) {
+    if (!FbGraph) return;
     const token = String(rawToken || "").trim();
-    if (!token) throw new Error("Hãy nhập Facebook Graph Token trong 🔑 Kho Key.");
-    const pages = await FbGraph.fetchManagedPages(token);
+    if (!token) { fbPages = []; return; }
     C.saveFacebookToken(token);
-    fbPages = pages;
-    fbPostsByPage.clear();
-    renderFbGraphState();
-    await loadFbPostsForSelectedPage(true);
-    if (!silent) {
-      $("fb-graph-box").open = true;
-      notice(`Đã kết nối ${pages.length} Fanpage qua Facebook Graph API.`, "success");
-    }
+    fbPages = await FbGraph.fetchManagedPages(token);
   }
-  $("fb-page-select").addEventListener("change", () => {
-    loadFbPostsForSelectedPage(false).catch(error => notice(error.message, "error"));
-  });
-  bind("fb-refresh-posts", async () => {
-    await loadFbPostsForSelectedPage(true);
-    notice("Đã làm mới danh sách bài viết Fanpage.", "success");
-  });
-  bind("fb-fetch-post", async () => {
-    if (drawing || aborter || $("comments-file").dataset.busy) throw new Error("Hãy đợi thao tác hiện tại hoàn tất.");
-    if (!FbGraph || !fbPages.length) throw new Error("Hãy kết nối Facebook Token trước.");
-    if (!commentLimit.reportValidity()) return;
-    const page = fbPages.find(p => p.id === $("fb-page-select").value) || fbPages[0];
-    const posts = fbPostsByPage.get(page.id) || [];
-    const post = posts.find(p => p.id === $("fb-post-select").value);
-    if (!post) throw new Error("Hãy chọn một bài viết trên Fanpage.");
-    $("post-urls").value = post.permalink_url;
-    const options = sourceOptions();
-    const fetchStartedAt = Date.now();
-    aborter = new AbortController();
-    $("stop-fetch").hidden = false;
-    $("fetch-progress").hidden = false;
-    $("fetch-progress").max = 1;
-    $("fetch-progress").value = 0;
-    $("fetch-log").textContent = `Đang kết nối Facebook Graph API (${page.name})…\n`;
-    $("choose-comments-file").disabled = true;
-    $("demo-comments").disabled = true;
-    updateStepAvailability();
-    try {
-      const result = await FbGraph.fetchPostComments({
-        page,
-        postId: post.id,
-        postUrl: post.permalink_url,
-        maxCommentsPerPost: options.maxCommentsPerPost,
-        includeReplies: options.includeReplies,
-        signal: aborter.signal,
-        onProgress: log,
-      });
-      acceptComments(result, options, true);
-      const sec = Math.max(1, Math.round((Date.now() - fetchStartedAt) / 1000));
-      if (!comments.length) {
-        notice("Bài viết chưa có bình luận nào.", "error");
-      } else if (result.missingAuthorCount > 0) {
-        notice(`Đã tải ${comments.length} bình luận trong ${sec}s, nhưng Meta đang ẩn tên ở ${result.missingAuthorCount} bình luận (kiểm tra quyền pages_read_user_content / Live Mode).`, "error");
-      } else {
-        notice(`Đã tải ${comments.length} bình luận qua Facebook Graph API trong ${sec}s.`, "success");
-      }
-      if (hasCurrentComments()) step(2);
-    } finally {
-      aborter = null;
-      $("stop-fetch").hidden = true;
-      $("choose-comments-file").disabled = false;
-      $("demo-comments").disabled = false;
-      updateStepAvailability();
-      if (!$("step-3").hidden) renderStage();
-    }
-  });
   bind("fetch-comments", async () => {
     if (drawing || $("comments-file").dataset.busy) throw new Error("Hãy đợi thao tác hiện tại hoàn tất.");
     const options = sourceOptions();
@@ -832,8 +785,16 @@
     const fetchTimer = setInterval(() => {
       const sec = Math.max(1, Math.round((Date.now() - fetchStartedAt) / 1000));
       fetchBtn.textContent = `Đang tải… ${sec}s`;
+      if ($("fetch-overlay-timer")) $("fetch-overlay-timer").textContent = `${sec}s`;
     }, 1000);
+    let jumpToStep2 = false;
     aborter = new AbortController(); $("stop-fetch").hidden = false; $("fetch-progress").hidden = false; $("fetch-progress").max = new Set(urls).size; $("fetch-progress").value = 0; $("fetch-log").textContent = "Đang kiểm tra nguồn và hạn mức…\n";
+    setFetchOverlay(true, {
+      title: "Đang tải bình luận…",
+      status: "Đang kiểm tra nguồn và hạn mức…",
+      showTimer: true,
+      showCancel: true,
+    });
     $("choose-comments-file").disabled = true; $("demo-comments").disabled = true;
     updateStepAvailability();
     try {
@@ -848,7 +809,6 @@
         if (!fbPages.length) {
           try {
             fbPages = await FbGraph.fetchManagedPages(fbToken, { signal: aborter.signal });
-            renderFbGraphState();
           } catch (error) {
             if (error.name === "AbortError") throw error;
             log({ message: `Facebook Graph Token lỗi (${error.message}), chuyển sang Apify…` });
@@ -912,7 +872,7 @@
       } else {
         notice(`Đã tải ${comments.length} bình luận trong ${sec}s.`, "success");
       }
-      if (hasCurrentComments()) step(2);
+      jumpToStep2 = comments.length > 0;
     } catch (error) {
       if (error.partial) {
         const completedUrls = error.partial.sources.map(post => post.url).sort();
@@ -922,16 +882,22 @@
       throw error;
     } finally {
       clearInterval(fetchTimer);
+      setFetchOverlay(false);
       fetchBtn.textContent = fetchBtnLabel;
       aborter = null;
       $("stop-fetch").hidden = true;
       $("choose-comments-file").disabled = false;
       $("demo-comments").disabled = false;
       updateStepAvailability();
+      if (jumpToStep2 && hasCurrentComments()) {
+        step(2);
+        if (typeof window.scrollTo === "function") window.scrollTo({ top: 0, behavior: "smooth" });
+      }
       if (!$("step-3").hidden) renderStage();
     }
   });
   bind("stop-fetch", () => aborter?.abort());
+  bind("fetch-overlay-cancel", () => aborter?.abort());
   $("choose-comments-file").addEventListener("click", () => $("comments-file").click());
   bind("comments-file", async e => {
     const file = e.target.files[0]; if (!file) return;
@@ -1093,15 +1059,14 @@
     const image = ticket.querySelector(".stage-ticket-image");
     const actionsEl = ticket.querySelector(".stage-ticket-actions");
     const avatar = UI.safeUrl(entry.avatar_url);
-    const platform = { tiktok: "TikTok", facebook: "Facebook", manual: "Danh sách" }[entry.platform] || "";
     ticket.querySelector(".stage-ticket-rank").textContent = winner ? `🏆 Vị trí #${entry.rank_order}` : "";
     ticket.querySelector(".stage-ticket-name").textContent = name;
-    ticket.querySelector(".stage-ticket-source").textContent = entry.username ? `@${entry.username}` : platform;
+    ticket.querySelector(".stage-ticket-source").textContent = UI.displayHandle(entry);
     ticket.querySelector(".stage-ticket-comment").textContent = entry.comment_text || "";
     if (actionsEl) {
       const parts = [];
       if (winner && options.showProfile) {
-        const cmtLink = UI.link(entry.comment_url || entry.post_url, "Xem bình luận");
+        const cmtLink = UI.link(entry.platform === "tiktok" ? (entry.post_url || entry.comment_url) : (entry.comment_url || entry.post_url), entry.platform === "tiktok" ? "Xem video" : "Xem bình luận");
         if (cmtLink) parts.push(cmtLink);
         const profileLink = UI.link(entry.profile_url, "Mở Profile");
         if (profileLink) parts.push(profileLink);
@@ -1848,10 +1813,10 @@
   }
   C.clearLegacyLocalKeys?.();
   renderBlacklist(); renderHistory(); updateSources();
-  renderApifyStatus(); renderSupabaseStatus(); renderFbGraphState();
+  renderApifyStatus(); renderSupabaseStatus();
   const savedFbToken = C.getFacebookToken();
   if (savedFbToken && FbGraph) {
-    connectFbGraph(savedFbToken, true).catch(() => renderFbGraphState());
+    connectFbGraph(savedFbToken).catch(() => { fbPages = []; });
   }
   window.addEventListener("pageshow", renderApifyStatus);
   window.addEventListener("storage", event => {

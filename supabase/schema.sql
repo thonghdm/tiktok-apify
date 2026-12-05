@@ -141,6 +141,7 @@ begin
         'username', w.username,
         'display_name', w.display_name,
         'profile_url', w.profile_url,
+        'avatar_url', w.avatar_url,
         'comment_text', w.comment_text,
         'comment_url', w.comment_url,
         'post_url', w.post_url,

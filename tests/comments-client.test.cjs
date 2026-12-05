@@ -44,7 +44,7 @@ test("actor input matches TikTok and Facebook contracts", () => {
 test("normalizers preserve stable IDs, timestamps and actual Actor author fields", () => {
   const t = C.normalizeTikTokComment({ cid: "741234567890", uid: "42", uniqueId: "ALICE", text: "Chúc mừng @bob", createTimeISO: "2026-12-01T00:00:00Z", diggCount: 3, avatarThumbnail: "https://example.org/a.png", videoWebUrl: url });
   assert.equal(t.user_key, "uid:42"); assert.equal(t.id, "741234567890"); assert.equal(t.username, "alice"); assert.equal(t.mentions_count, 1); assert.equal(t.commented_at, "2026-12-01T00:00:00.000Z"); assert.equal(t.is_reply, false);
-  assert.equal(t.comment_url, `${url}?comment_id=741234567890`);
+  assert.equal(t.comment_url, url);
   const f = C.normalizeFacebookComment({ commentId: "998877", profileId: "1000123", profileName: "Lan", text: "Hello", threadingDepth: 1, date: "bad", likesCount: "2" }, "https://facebook.com/a/posts/1");
   assert.equal(f.user_key, "fbid:1000123"); assert.equal(f.display_name, "Lan"); assert.equal(f.is_reply, true); assert.equal(f.likes_count, 2); assert.equal(f.commented_at, null);
   assert.equal(f.comment_url, "https://facebook.com/a/posts/1?comment_id=998877");
@@ -178,7 +178,7 @@ test("preferFastActor uses meka.im TikTok actor (plus xtdata adapter) and falls 
   }, url);
   assert.equal(mekaComment.username, "johndoe_official");
   assert.equal(mekaComment.profile_url, "https://www.tiktok.com/@johndoe_official");
-  assert.equal(mekaComment.comment_url, `${url}?comment_id=7123456789012345678`);
+  assert.equal(mekaComment.comment_url, url);
 
   const xtComment = C.normalizeTikTokComment({
     cid: "7483172861290431278",
@@ -194,7 +194,7 @@ test("preferFastActor uses meka.im TikTok actor (plus xtdata adapter) and falls 
   assert.equal(xtComment.avatar_url, "https://img.example/a.jpg");
   assert.equal(xtComment.likes_count, 15);
   assert.equal(xtComment.is_reply, false);
-  assert.equal(xtComment.comment_url, `${url}?comment_id=7483172861290431278`);
+  assert.equal(xtComment.comment_url, url);
 
   // 2. preferFastActor tries meka.im first; if meka.im fails, seamlessly falls back to clockworks
   const calledActors = [];

@@ -91,10 +91,6 @@
         u.searchParams.set("comment_id", rawId);
         return u.href;
       }
-      if (platform === "tiktok" && /^\d+$/.test(rawId) && !u.searchParams.has("comment_id")) {
-        u.searchParams.set("comment_id", rawId);
-        return u.href;
-      }
     } catch (_) { /* Fallback to postUrl */ }
     return postUrl;
   }

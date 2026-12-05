@@ -4,7 +4,7 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <title>Giveaway Studio · Quay thưởng từ bình luận</title>
-    <link rel="stylesheet" href="./giveaway.css?v=2" />
+    <link rel="stylesheet" href="./giveaway.css?v=8" />
     <script
       defer
       src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"
@@ -16,13 +16,13 @@
     <script defer src="./apify-client.js"></script>
     <script defer src="./giveaway/config.js?v=3"></script>
     <script defer src="./giveaway/giveaway-engine.js"></script>
-    <script defer src="./giveaway/comments-client.js?v=3"></script>
-    <script defer src="./giveaway/facebook-graph.js?v=2"></script>
+    <script defer src="./giveaway/comments-client.js?v=4"></script>
+    <script defer src="./giveaway/facebook-graph.js?v=5"></script>
     <script defer src="./giveaway/supabase-client.js?v=2"></script>
     <script defer src="./giveaway/giveaway-export.js"></script>
-    <script defer src="./giveaway/certificate-renderer.js"></script>
-    <script defer src="./giveaway/ui.js"></script>
-    <script defer src="./giveaway/giveaway-app.js?v=6"></script>
+    <script defer src="./giveaway/certificate-renderer.js?v=2"></script>
+    <script defer src="./giveaway/ui.js?v=4"></script>
+    <script defer src="./giveaway/giveaway-app.js?v=14"></script>
   </head>
   <body>
     <header class="topbar">
@@ -70,36 +70,6 @@
           <small class="muted">Có thể nhập nhiều bài viết, mỗi dòng một link.</small>
           <div id="platform-preview" class="toolbar"></div>
           <p id="source-changed" class="notice" role="status" hidden>Đã đổi link hoặc tùy chọn tải. Hãy tải lại bình luận trước khi quay.</p>
-          <details class="options fb-graph-box" id="fb-graph-box" hidden>
-            <summary>
-              <span>Chọn nhanh bài viết Fanpage (Facebook Graph API)</span>
-              <span id="fb-graph-badge" class="pill" hidden></span>
-            </summary>
-            <div id="fb-picker" class="fb-picker">
-              <div class="grid two">
-                <label>
-                  Chọn Fanpage
-                  <select id="fb-page-select"></select>
-                </label>
-                <label>
-                  Bài viết gần nhất trên Fanpage
-                  <div class="fb-post-row">
-                    <select id="fb-post-select"></select>
-                    <button
-                      type="button"
-                      id="fb-refresh-posts"
-                      title="Tải lại danh sách bài viết"
-                    >
-                      ↻
-                    </button>
-                  </div>
-                </label>
-              </div>
-              <button type="button" id="fb-fetch-post" class="primary">
-                Tải bình luận bài đã chọn (Graph API)
-              </button>
-            </div>
-          </details>
           <details class="options">
             <summary>Tùy chọn tải bình luận</summary>
             <fieldset class="comment-mode" id="comment-mode">
@@ -111,10 +81,12 @@
               </label>
             </fieldset>
             <label class="toggle"><input id="fetch-replies" type="checkbox"> Lấy cả bình luận trả lời (reply)</label>
-            <label class="toggle"><input id="fetch-fast" type="checkbox" checked> Tăng tốc Apify (TikTok dùng meka.im · tự dự phòng clockworks)</label>
-            <div class="grid two">
-              <label>TikTok Actor<input id="actor-tiktok" placeholder="Mặc định: meka.im/tiktok-comments-scraper"></label>
-              <label>Facebook Actor<input id="actor-facebook" placeholder="apify/facebook-comments-scraper"></label>
+            <div hidden>
+              <label class="toggle"><input id="fetch-fast" type="checkbox" checked> Tăng tốc Apify</label>
+              <div class="grid two">
+                <label>TikTok Actor<input id="actor-tiktok" placeholder="Mặc định: meka.im/tiktok-comments-scraper"></label>
+                <label>Facebook Actor<input id="actor-facebook" placeholder="apify/facebook-comments-scraper"></label>
+              </div>
             </div>
           </details>
           <div class="source-actions">
@@ -122,7 +94,7 @@
             <button id="stop-fetch" hidden>Dừng tải</button>
             <button type="button" id="choose-comments-file">Nhập Excel hoặc CSV</button>
             <input id="comments-file" type="file" accept=".xlsx,.csv" hidden>
-            <button id="demo-comments" class="text-button">Thử với dữ liệu mẫu</button>
+            <button id="demo-comments" class="text-button" hidden>Thử với dữ liệu mẫu</button>
           </div>
           <progress id="fetch-progress" value="0" max="1" hidden></progress>
           <pre id="fetch-log" class="log" aria-live="polite"></pre>
@@ -136,7 +108,6 @@
             <div class="panel" id="rules-form">
               <h2>Điều kiện tham gia</h2>
               <label>Tên chương trình<input id="title" placeholder="Quà cuối tuần" maxlength="200"></label>
-              <label class="toggle"><input id="dry-run" type="checkbox"> Quay thử</label>
               <label>Số người nhận giải
                 <input id="winner-count" type="number" min="1" max="50" value="1">
               </label>
@@ -159,6 +130,7 @@
               </fieldset>
               <details class="options" id="advanced-rules">
                 <summary>Điều kiện nâng cao</summary>
+                <label class="toggle"><input id="dry-run" type="checkbox"> Chế độ quay thử (không lưu Blacklist)</label>
                 <label class="toggle"><input id="is-public" type="checkbox" checked> Công khai chứng nhận khi lưu đợt quay thật</label>
               <label
                 >Giữ bình luận<select id="dedupe-strategy">
@@ -574,5 +546,19 @@
     </form>
   </dialog>
   <dialog id="action-dialog"><form id="action-form"><h2 id="action-title">Xác nhận</h2><label id="action-label">Lý do<input id="action-note" required></label><div class="toolbar"><button id="action-submit" class="primary">Tiếp tục</button><button id="action-cancel" type="button">Hủy</button></div></form></dialog>
+  <div id="fetch-overlay" class="fetch-overlay" role="dialog" aria-modal="true" aria-labelledby="fetch-overlay-title" hidden>
+    <div class="fetch-overlay-card">
+      <div class="fetch-spinner" aria-hidden="true">
+        <span class="fetch-spinner-ring"></span>
+        <span class="fetch-spinner-core">✦</span>
+      </div>
+      <h2 id="fetch-overlay-title">Đang tải bình luận…</h2>
+      <p id="fetch-overlay-status" class="fetch-overlay-status">Đang kiểm tra nguồn và hạn mức…</p>
+      <div id="fetch-overlay-meta" class="fetch-overlay-meta">
+        <span id="fetch-overlay-timer" class="fetch-overlay-timer">0s</span>
+      </div>
+      <button id="fetch-overlay-cancel" type="button" class="fetch-overlay-cancel">Hủy tải</button>
+    </div>
+  </div>
   </body>
 </html>
