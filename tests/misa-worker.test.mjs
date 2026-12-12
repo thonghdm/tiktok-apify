@@ -1,5 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { once } from 'node:events';
+import { createApp } from '../misa-retail/server.mjs';
 import worker from '../cloudflare/misa-proxy.mjs';
 import { hqRequest, exportFiles, monthRanges, parseRetryReport } from '../misa-retail/export.mjs';
 
@@ -11,6 +13,19 @@ const plan = 'ops.acctC03Plan';
 const excel = 'ops.acctC03Excel';
 const input = { stores: ['TEST'], from: '2026-01-01', to: '2026-01-31' };
 const call = (name = stores) => hqRequest(name, name === stores ? undefined : input, 'mock.token', signal);
+
+test('the versioned Pages module also loads on the local server', async t => {
+  const server = createApp();
+  server.listen(0, '127.0.0.1');
+  await once(server, 'listening');
+  t.after(() => server.close());
+  const url = 'http://127.0.0.1:' + server.address().port;
+  const html = await (await fetch(url)).text();
+  const [, path] = html.match(/from '(\.\/export\.mjs\?v=[a-z0-9]+)'/);
+  const script = await fetch(new URL(path, url));
+  assert.equal(script.status, 200);
+  assert.ok((await script.text()).includes(base));
+});
 
 test('Pages sends only the original three tRPC requests to the Worker', async t => {
   const requests = [];

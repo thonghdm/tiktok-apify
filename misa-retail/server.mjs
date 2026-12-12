@@ -48,7 +48,7 @@ export function createApp(api = hqRequest, { publicOrigin, webOrigin } = {}) {
     try {
       if (req.method === 'GET' && req.url === '/healthz') return json(200, { service: 'misa-retail' });
       if (req.method === 'GET' && req.url === '/hosting.json') return json(200, { apiOrigin: origin });
-      if (req.method === 'GET' && req.url === '/export.mjs') {
+      if (req.method === 'GET' && req.url.split('?')[0] === '/export.mjs') {
         const source = await readFile(new URL('export.mjs', import.meta.url));
         res.writeHead(200, { 'Content-Type': 'text/javascript; charset=utf-8' });
         return res.end(source);
