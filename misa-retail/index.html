@@ -5,13 +5,6 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="referrer" content="no-referrer">
 <title>Xuất bán lẻ MISA</title>
-<script>
-  // The Tracker's static development server cannot handle export jobs.
-  const localTracker = ['localhost', '127.0.0.1', '[::1]'].includes(location.hostname);
-  if (localTracker && !document.documentElement.hasAttribute('data-server')) {
-    location.replace('http://127.0.0.1:8766/');
-  }
-</script>
 <style>
   :root { color-scheme: light; --paper:#f1f5fa; --white:#fff; --ink:#14243d; --muted:#475a73; --line:#cbd6e5; --blue:#164fbc; --dark:#172c51; }
   * { box-sizing:border-box; }
@@ -231,7 +224,7 @@
 
   async function exportInBrowser(selection, rawToken) {
     const credential = rawToken.trim().replace(/^Bearer\s+/i, '');
-    if (!credential) throw new Error('Hãy nhập token HQ.');
+    if (!/^[A-Za-z0-9._~+/=-]+$/.test(credential)) throw new Error('Hãy nhập token phiên HQ hợp lệ.');
     const retries = selection.retryReport === undefined ? undefined : parseRetryReport(selection.retryReport);
     if (retries && !retries.length) throw new Error('Báo cáo không có phần lỗi để tải lại.');
     const ranges = retries ?? monthRanges(selection.first, selection.last);
@@ -262,11 +255,6 @@
       link.remove();
       setTimeout(() => URL.revokeObjectURL(link.href), 60_000);
       render(state);
-    } catch (error) {
-      if (error instanceof TypeError && !state.total) {
-        throw new Error('Trình duyệt chưa kết nối được với HQ. Kiểm tra mạng và quyền CORS của trang xuất MISA.');
-      }
-      throw error;
     } finally {
       clearInterval(progressTimer);
     }
