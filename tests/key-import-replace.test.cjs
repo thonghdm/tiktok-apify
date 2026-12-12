@@ -40,13 +40,13 @@ function setup() {
     source.slice(source.indexOf('  async function verifyAllKeysInPool('), source.indexOf('  async function handleVerifyToken(')), context);
   return { context, elements, storage };
 }
-test('New upload replaces all old keys, manual token and saved credentials', async () => {
+test('New upload replaces all old keys, manual token and clears legacy saved credentials from localStorage', async () => {
   const { context, elements, storage } = setup();
   await context.handleImportKeysFile({ name: 'new.xlsx', keys: [entry('new_key'), entry('new_key'), entry('new_scrappa', 'scrappa')] });
   assert.deepEqual(Array.from(context.keyPool, item => item.token), ['new_key', 'new_scrappa']);
   assert.equal(elements.get('tokenInput').value, 'new_key');
-  assert.equal(storage.get('token'), 'new_key');
-  assert.deepEqual(JSON.parse(storage.get('pool')).map(item => item.token), ['new_key', 'new_scrappa']);
+  assert.equal(storage.has('token'), false, 'Apify token must not be persisted to localStorage');
+  assert.equal(storage.has('pool'), false, 'Key pool must not be persisted to localStorage');
   assert.match(elements.get('usageBadge').textContent, /Còn khả dụng \$5\.00/);
   assert.ok(!elements.get('usageBadge').title.includes('7.00'));
 });
@@ -55,9 +55,10 @@ test('Scrappa-only upload removes old Apify token and balance', async () => {
   await context.handleImportKeysFile({ name: 'scrappa.xlsx', keys: [entry('scrappa_only', 'scrappa')] });
   assert.equal(elements.get('tokenInput').value, '');
   assert.equal(storage.has('token'), false);
+  assert.equal(storage.has('pool'), false);
   assert.equal(elements.get('usageBadge').textContent, '');
   assert.equal(elements.get('usageBadge').title, '');
-  assert.deepEqual(JSON.parse(storage.get('pool')).map(item => item.token), ['scrappa_only']);
+  assert.deepEqual(Array.from(context.keyPool, item => item.token), ['scrappa_only']);
 });
 test('Re-uploading the same file rebuilds clean key state instead of appending', async () => {
   const { context } = setup();
