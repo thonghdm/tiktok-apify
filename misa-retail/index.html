@@ -5,6 +5,13 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="referrer" content="no-referrer">
 <title>Xuất bán lẻ MISA</title>
+<script>
+  // The Tracker's static development server cannot handle export jobs.
+  const localTracker = ['localhost', '127.0.0.1', '[::1]'].includes(location.hostname);
+  if (localTracker && !document.documentElement.hasAttribute('data-server')) {
+    location.replace('http://127.0.0.1:8766/');
+  }
+</script>
 <style>
   :root { color-scheme: light; --paper:#f1f5fa; --white:#fff; --ink:#14243d; --muted:#475a73; --line:#cbd6e5; --blue:#164fbc; --dark:#172c51; }
   * { box-sizing:border-box; }
