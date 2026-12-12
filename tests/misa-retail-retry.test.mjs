@@ -126,3 +126,28 @@ test('hosted app allows the Pages origin and isolates authorized ZIP jobs', asyn
   assert.ok(archives[1].includes('T003/2026-04/'));
   assert.ok(!archives[1].includes('T002/2026-04/'));
 });
+
+test('browser exporter creates a ZIP with only active direct stores', async () => {
+  const { exportFiles, makeZip, monthRanges } = await import('../misa-retail/export.mjs');
+  const state = { done: 0, files: 0, failed: 0, retryLines: [] };
+  const directory = [
+    { code: 'T002', active: true, ownership: 'direct' },
+    { code: 'T003', active: false, ownership: 'direct' },
+    { code: 'T004', active: true, ownership: 'franchise' },
+  ];
+  const ranges = monthRanges('2026-04', '2026-05');
+  const api = async (method, input) => {
+    assert.deepEqual(input.stores, ['T002']);
+    if (method === 'ops.acctC03Plan') return { parts: [input] };
+    return { base64: 'UEsDBA==' };
+  };
+  const files = exportFiles({ state, directory, ranges }, api, new AbortController().signal);
+  const chunks = [];
+  for await (const chunk of makeZip(files)) chunks.push(chunk);
+  const archive = new Blob(chunks);
+  const content = await archive.text();
+  assert.equal(state.files, 2);
+  assert.ok(content.includes('T002/2026-04/'));
+  assert.ok(content.includes('T002/2026-05/'));
+  assert.ok(content.includes('Ket-qua-xuat.txt'));
+});

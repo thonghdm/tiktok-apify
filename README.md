@@ -40,12 +40,7 @@ Actor có thể trả ít bình luận hơn giới hạn yêu cầu; số đếm
 
 ## Xuất bán lẻ MISA
 
-Chọn **Xuất MISA** trên thanh điều hướng của Tracker. Giao diện nhập token, theo dõi tiến độ và tải ZIP chạy trực tiếp trên web. GitHub Pages phục vụ giao diện, còn dịch vụ Node.js kiểm tra quyền HQ và tạo ZIP.
-
-1. Triển khai `render.yaml` dưới dạng Render Blueprint từ nhánh `main`. Blueprint tạo một dịch vụ Node.js và cho phép nhận yêu cầu từ `https://thonghdm.github.io`.
-2. Khi dịch vụ khỏe tại `/healthz`, đặt `apiOrigin` trong `misa-retail/hosting.json` thành origin HTTPS Render cấp, không thêm đường dẫn hay dấu `/` cuối. GitHub Pages sẽ dùng địa chỉ đó sau khi cập nhật `main`. Có thể mở thẳng URL dịch vụ Node.js để dùng cùng giao diện.
-
-Với hosting Node.js khác, chạy `node misa-retail/server.mjs` với `PORT`, `MISA_PUBLIC_ORIGIN` là origin HTTPS của dịch vụ và `MISA_WEB_ORIGIN` là origin của GitHub Pages. Chạy một instance vì tiến độ và token chỉ giữ trong RAM của dịch vụ đang xử lý.
+Chọn **Xuất MISA** trên thanh điều hướng, nhập token HQ có quyền kế toán và chọn tháng. Trình duyệt gửi token trực tiếp đến HQ và tạo ZIP theo cửa hàng trực tiếp và tháng. Để trang mở đến khi tải xong. HQ cần cho phép ba API xuất MISA từ origin GitHub Pages đã cấu hình.
 
 Nếu HQ trả HTTP 524, công cụ thử lại yêu cầu đó một lần. Nếu vẫn lỗi, công cụ ghi phần đó vào `Ket-qua-xuat.txt` và xử lý phần kế tiếp. Để xuất bù, chọn **Tải lại phần lỗi** và mở báo cáo trong ZIP lần trước.
 
