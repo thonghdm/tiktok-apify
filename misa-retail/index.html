@@ -15,6 +15,11 @@
   p { margin:0; }
   header p { color:var(--muted); font-size:clamp(15px,2vw,19px); max-width:60ch; }
   .layout { display:grid; grid-template-columns:1.15fr 1fr; align-items:stretch; gap:20px; }
+  .layout[hidden] { display:none; }
+  .launch-panel { max-width:560px; background:var(--white); border:1px solid var(--line); border-radius:12px; padding:clamp(20px,4vw,35px); }
+  .launch-panel p { color:var(--muted); }
+  .launch-button { display:inline-block; margin-top:18px; padding:12px 14px; color:white; background:var(--blue); border-radius:6px; text-decoration:none; font-weight:690; }
+  .launch-button:hover { background:#0b3c9c; }
   form, .status { border-radius:12px; padding:clamp(20px,4vw,35px); min-width:0; }
   form { background:var(--white); border:1px solid var(--line); }
   .status { background:var(--dark); color:#fff; }
@@ -60,7 +65,12 @@
     <h1>Xuất bán lẻ MISA</h1>
     <p>Tải một ZIP cho tất cả cửa hàng trực tiếp đang hoạt động. Excel được xếp theo cửa hàng và tháng.</p>
   </header>
-  <div class="layout">
+  <section id="local-launch" class="launch-panel" aria-labelledby="launch-title">
+    <h2 id="launch-title">Mở công cụ xuất trên máy bạn</h2>
+    <p>Chạy <code>Mo-xuat-MISA.cmd</code> trong thư mục <code>misa-retail</code>, rồi bấm nút bên dưới để mở trang nhập token và tải Excel.</p>
+    <a class="launch-button" href="http://127.0.0.1:8766/">Mở trang xuất MISA</a>
+  </section>
+  <div id="export-layout" class="layout" hidden>
     <form id="export" autocomplete="off">
       <h2>Tải dữ liệu bán lẻ</h2>
       <fieldset class="jobs">
@@ -120,6 +130,9 @@
 </main>
 <script>
   const byId = id => document.getElementById(id);
+  const isLocal = location.origin === byId('local-launch').querySelector('a').origin;
+  byId('local-launch').hidden = isLocal;
+  byId('export-layout').hidden = !isLocal;
   const form = byId('export');
   const token = byId('token');
   const rangeMode = byId('range-mode');
@@ -237,6 +250,7 @@
 
   form.addEventListener('submit', async event => {
     event.preventDefault();
+    if (!isLocal) return;
     button.disabled = true;
     button.textContent = 'Đang xuất…';
     render({ phase: 'ready', done: 0, total: 0, files: 0, isRetry: retryMode.checked });

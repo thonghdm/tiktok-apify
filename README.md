@@ -40,6 +40,8 @@ Actor có thể trả ít bình luận hơn giới hạn yêu cầu; số đếm
 
 ## Xuất bán lẻ MISA
 
+Chọn **Xuất MISA** trên thanh điều hướng của Tracker để mở trang hướng dẫn và nút truy cập công cụ local.
+
 Công cụ tại `misa-retail/` chạy riêng trên máy bạn với Node.js từ 22.2. Mở `misa-retail/Mo-xuat-MISA.cmd` trên Windows hoặc chạy `node misa-retail/server.mjs`, rồi vào [trang xuất MISA](http://127.0.0.1:8766/). Nhập token HQ có quyền xuất và chọn tháng để tải một ZIP theo cửa hàng trực tiếp và tháng.
 
 Nếu HQ trả HTTP 524, công cụ thử lại yêu cầu đó một lần. Nếu vẫn lỗi, công cụ ghi phần đó vào `Ket-qua-xuat.txt` và xử lý phần kế tiếp. Để xuất bù, chọn **Tải lại phần lỗi** và mở báo cáo trong ZIP lần trước.
