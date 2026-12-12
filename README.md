@@ -40,7 +40,11 @@ Actor có thể trả ít bình luận hơn giới hạn yêu cầu; số đếm
 
 ## Xuất bán lẻ MISA
 
-Chọn **Xuất MISA** trên thanh điều hướng, nhập token HQ có quyền kế toán và chọn tháng. Trình duyệt gửi token trực tiếp đến HQ và tạo ZIP theo cửa hàng trực tiếp và tháng. Để trang mở đến khi tải xong. HQ cần cho phép ba API xuất MISA từ origin GitHub Pages đã cấu hình.
+Mở [Xuất MISA](https://thonghdm.github.io/tiktok-apify/misa-retail/), nhập token HQ có quyền kế toán, chọn tháng và nhấn **Xuất và tải ZIP**. Giữ trang mở đến khi tải xong. Không cần chạy Node.js hay tệp `.cmd`.
+
+Trang GitHub Pages gọi Cloudflare Worker qua HTTPS. Worker xử lý OPTIONS cho `https://thonghdm.github.io` và chuyển Bearer token tới HQ để HQ kiểm tra quyền. Chỉ có GET `ops.acctFranchiseStores` và POST `ops.acctC03Plan`, `ops.acctC03Excel` được chuyển tiếp. Trình duyệt đóng gói nguyên file Excel từ HQ theo cửa hàng và tháng. Địa chỉ API được cấu hình tại `HQ` trong [export.mjs](misa-retail/export.mjs). Nếu Worker lỗi, trang không chuyển sang máy chủ khác.
+
+**Cấu hình cho quản trị viên** — Trong Cloudflare Dashboard, mở Workers & Pages → `misa-proxy` → Edit code, thay toàn bộ mã bằng [misa-proxy.mjs](cloudflare/misa-proxy.mjs) và chọn Deploy. Không ghi log header hoặc nội dung yêu cầu/phản hồi. Kiểm tra [healthz](https://misa-proxy.thongdzpro100.workers.dev/healthz) trả `{"ok":true,"service":"misa-proxy"}`, OPTIONS trả 204 với đúng origin và cho phép Authorization, Content-Type. Sau đó dùng tài khoản có quyền trên Pages để kiểm tra ZIP và Excel. Health check chỉ xác nhận Worker đang chạy.
 
 Nếu HQ trả HTTP 524, công cụ thử lại yêu cầu đó một lần. Nếu vẫn lỗi, công cụ ghi phần đó vào `Ket-qua-xuat.txt` và xử lý phần kế tiếp. Để xuất bù, chọn **Tải lại phần lỗi** và mở báo cáo trong ZIP lần trước.
 

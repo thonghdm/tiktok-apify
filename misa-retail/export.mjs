@@ -13,7 +13,7 @@ function delay(ms, signal) {
   });
 }
 
-const HQ = 'https://hq.huiyitea.vn/api/trpc/';
+const HQ = 'https://misa-proxy.thongdzpro100.workers.dev/api/trpc/';
 const MAX32 = 0xffffffff;
 const MAX16 = 0xffff;
 const RETRYABLE = new Set([429, 502, 503, 504, 524]);
@@ -40,6 +40,7 @@ async function hqRequest(method, input, token, signal) {
   const response = await fetch(HQ + method, {
     method: input ? 'POST' : 'GET',
     credentials: 'omit',
+    cache: 'no-store',
     headers: {
       Authorization: 'Bearer ' + token,
       Accept: 'application/json',
@@ -48,6 +49,11 @@ async function hqRequest(method, input, token, signal) {
     body: input ? JSON.stringify({ json: input }) : undefined,
     redirect: 'error',
     signal: AbortSignal.any([signal, AbortSignal.timeout(300_000)]),
+  }).catch(error => {
+    if (signal.aborted || !(error instanceof TypeError)) throw error;
+    const network = failure(0, 'Không kết nối được với Worker. Kiểm tra mạng và cấu hình CORS của Worker.');
+    network.retryable = error.message === 'fetch failed';
+    throw network;
   });
   if (!response.ok) {
     const status = response.status;
@@ -57,12 +63,16 @@ async function hqRequest(method, input, token, signal) {
         ? 'Phần này vượt giới hạn xuất hoặc dữ liệu đầu vào không hợp lệ.'
         : 'HQ từ chối dữ liệu đầu vào.',
       401: 'Token HQ không hợp lệ hoặc đã hết hạn.',
-      403: 'Tài khoản HQ không có quyền xuất bán lẻ.',
-      429: 'HQ đang giới hạn số lần gọi.',
+      403: 'Tài khoản HQ không có quyền xuất bán lẻ hoặc Worker từ chối truy cập.',
+      404: 'Endpoint không tồn tại hoặc chưa được Worker cho phép.',
+      415: 'Kiểm tra Content-Type và định dạng yêu cầu tRPC.',
+      429: 'Worker hoặc HQ đang giới hạn số lần gọi.',
+      500: 'Hệ thống gặp lỗi khi xử lý yêu cầu.',
+      502: 'Worker hoặc gateway không kết nối được với HQ.',
       503: 'HQ hoặc iPOS đang tạm thời không phản hồi.',
-      524: 'HQ trả về HTTP 524 (quá thời gian chờ).',
-    }[status] ?? 'HQ trả về HTTP ' + status + '.';
-    const error = failure(status, message);
+      524: 'HQ phản hồi quá thời gian chờ.',
+    }[status] ?? 'Yêu cầu không thành công.';
+    const error = failure(status, 'HTTP ' + status + '. ' + message);
     const retryAfter = response.headers.get('retry-after');
     if (retryAfter) {
       error.retryAfter = /^\d+$/.test(retryAfter)
@@ -71,8 +81,11 @@ async function hqRequest(method, input, token, signal) {
     }
     throw error;
   }
-  const payload = await response.json();
-  if (!payload.result?.data || !('json' in payload.result.data)) {
+  const payload = await response.json().catch(error => {
+    if (error instanceof SyntaxError) throw failure(502, 'Worker trả dữ liệu sai định dạng JSON.');
+    throw error;
+  });
+  if (!Object.hasOwn(payload?.result?.data ?? {}, 'json')) {
     throw failure(502, 'HQ trả dữ liệu sai định dạng.');
   }
   return payload.result.data.json;
@@ -82,7 +95,7 @@ async function requestWithRetry(call, signal, state) {
   try {
     return await call();
   } catch (error) {
-    if (signal.aborted || (!RETRYABLE.has(error.status) && error.message !== 'fetch failed')) throw error;
+    if (signal.aborted || (!RETRYABLE.has(error.status) && !error.retryable && error.message !== 'fetch failed')) throw error;
     const after524 = error.status === 524;
     const wait = Number.isFinite(error.retryAfter) ? error.retryAfter : (after524 ? 0 : 2500);
     if (wait > 30_000 && !after524) throw error;
@@ -166,18 +179,19 @@ async function* exportFiles(job, api, signal) {
     const allowed = new Set(stores);
     const tasks = retries ?? stores.flatMap(code => ranges.map(range => ({ code, ...range })));
     state.total = tasks.length;
-    for (const { code, month, from, to, retrySplit } of tasks) {
+    for (const [taskIndex, { code, month, from, to, retrySplit }] of tasks.entries()) {
         signal.throwIfAborted();
         state.current = code + ' / ' + month;
         const prefix = code + ' / ' + month;
         let files = 0;
         let failed = false;
-        const recordFailure = (range, error) => {
+        const recordFailure = (range, error, label = prefix) => {
           failed = true;
-          const line = prefix + ' • ' + range.from + ' đến ' + range.to + ': ' + friendly(error);
+          const line = label + ' • ' + range.from + ' đến ' + range.to + ': ' + friendly(error);
           report.push(line);
           state.retryLines.push(line);
         };
+        let remaining;
         try {
           if (!allowed.has(code)) throw failure(400, 'Cửa hàng hiện không thuộc nhóm trực tiếp đang hoạt động.');
           const plan = await call('ops.acctC03Plan', { stores: [code], from, to });
@@ -206,7 +220,11 @@ async function* exportFiles(job, api, signal) {
                 report.push(prefix + ' • ' + part.from + ' đến ' + part.to + ': thiếu dữ liệu thanh toán C03. Xem sheet Kiem tra.');
               }
             } catch (error) {
-              if (signal.aborted || [401, 403, 429].includes(error.status)) throw error;
+              if (signal.aborted) throw error;
+              if ([401, 403, 429].includes(error.status)) {
+                remaining = parts.slice(index);
+                throw error;
+              }
               const canSplit = !error.after524 && (error.status === 400 || slowExport(error));
               const halves = canSplit ? splitRange(part) : null;
               if (halves) {
@@ -224,7 +242,16 @@ async function* exportFiles(job, api, signal) {
             report.push(prefix + ' • Hoàn tất, ' + files + ' file.');
           }
         } catch (error) {
-          if (signal.aborted || [401, 403, 429].includes(error.status)) throw error;
+          if (signal.aborted) throw error;
+          if ([401, 403, 429].includes(error.status)) {
+            // Stop sending requests, but keep unfinished work in both retry reports.
+            for (const part of remaining ?? [{ from, to }]) recordFailure(part, error);
+            for (const task of tasks.slice(taskIndex + 1)) {
+              recordFailure(task, error, task.code + ' / ' + task.month);
+            }
+            state.failed++;
+            throw error;
+          }
           recordFailure({ from, to }, error);
         }
         if (failed) state.failed++;
@@ -243,7 +270,7 @@ async function* exportFiles(job, api, signal) {
 }
 
 function friendly(error) {
-  const message = error.status ? error.message
+  const message = error.status !== undefined ? error.message
     : error.name === 'TimeoutError' ? 'HQ phản hồi quá thời gian.'
     : 'Không đọc được phản hồi từ HQ.';
   return error.after524 ? message + ' Đã thử lại một lần sau lỗi 524.' : message;
