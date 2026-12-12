@@ -38,6 +38,14 @@ Preview hiển thị tối đa 200 dòng. Engine xử lý toàn bộ bình luậ
 
 Actor có thể trả ít bình luận hơn giới hạn yêu cầu; số đếm của Studio phản ánh dữ liệu thực tế đã nhận. Đầu vào đối chiếu với tài liệu chính thức của [TikTok Comments Scraper](https://apify.com/clockworks/tiktok-comments-scraper/input-schema) và [Facebook Comments Scraper](https://apify.com/apify/facebook-comments-scraper/input-schema). Không tự chạy lại yêu cầu tạo Actor khi mất kết nối không rõ đã tạo hay chưa, để tránh phát sinh lượt tính phí trùng; kiểm tra Run ID trong nhật ký / Apify Console.
 
+## Xuất bán lẻ MISA
+
+Chọn **Xuất MISA** trên thanh điều hướng của Tracker để mở trang hướng dẫn và nút truy cập công cụ local.
+
+Công cụ tại `misa-retail/` chạy riêng trên máy bạn với Node.js từ 22.2. Mở `misa-retail/Mo-xuat-MISA.cmd` trên Windows hoặc chạy `node misa-retail/server.mjs`, rồi vào [trang xuất MISA](http://127.0.0.1:8766/). Nhập token HQ có quyền xuất và chọn tháng để tải một ZIP theo cửa hàng trực tiếp và tháng.
+
+Nếu HQ trả HTTP 524, công cụ thử lại yêu cầu đó một lần. Nếu vẫn lỗi, công cụ ghi phần đó vào `Ket-qua-xuat.txt` và xử lý phần kế tiếp. Để xuất bù, chọn **Tải lại phần lỗi** và mở báo cáo trong ZIP lần trước.
+
 ## Nền tảng hỗ trợ
 
 | Chế độ | Actor mặc định | Dữ liệu đầu vào |

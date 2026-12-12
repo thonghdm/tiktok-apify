@@ -1,0 +1,296 @@
+<!doctype html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Xuất bán lẻ MISA</title>
+<style>
+  :root { color-scheme: light; --paper:#f1f5fa; --white:#fff; --ink:#14243d; --muted:#475a73; --line:#cbd6e5; --blue:#164fbc; --dark:#172c51; }
+  * { box-sizing:border-box; }
+  body { margin:0; background:var(--paper); color:var(--ink); font:16px/1.55 "Segoe UI",sans-serif; }
+  main { width:min(1060px,calc(100% - 52px)); margin:clamp(28px,8vh,90px) auto; }
+  header { border-bottom:2px solid var(--ink); padding:0 0 28px; margin-bottom:30px; }
+  h1 { font-size:clamp(36px,6vw,68px); font-weight:720; line-height:1.07; letter-spacing:-.055em; margin:0 0 12px; }
+  h2 { margin:0 0 18px; font-size:22px; letter-spacing:-.025em; }
+  p { margin:0; }
+  header p { color:var(--muted); font-size:clamp(15px,2vw,19px); max-width:60ch; }
+  .layout { display:grid; grid-template-columns:1.15fr 1fr; align-items:stretch; gap:20px; }
+  .layout[hidden] { display:none; }
+  .launch-panel { max-width:560px; background:var(--white); border:1px solid var(--line); border-radius:12px; padding:clamp(20px,4vw,35px); }
+  .launch-panel p { color:var(--muted); }
+  .launch-button { display:inline-block; margin-top:18px; padding:12px 14px; color:white; background:var(--blue); border-radius:6px; text-decoration:none; font-weight:690; }
+  .launch-button:hover { background:#0b3c9c; }
+  form, .status { border-radius:12px; padding:clamp(20px,4vw,35px); min-width:0; }
+  form { background:var(--white); border:1px solid var(--line); }
+  .status { background:var(--dark); color:#fff; }
+  label { display:block; font-size:14px; font-weight:680; margin-bottom:6px; }
+  input, select, button { font:inherit; }
+  input:not([type="radio"]), select { min-width:0; width:100%; border:1px solid #9baec8; border-radius:6px; padding:10px 12px; height:46px; color:var(--ink); background:var(--white); }
+  :focus-visible { outline:3px solid #316ee3; outline-offset:3px; }
+  .field-note { font-size:13px; color:var(--muted); margin:7px 0 20px; }
+  fieldset { margin:0; padding:0; border:0; min-inline-size:0; }
+  legend { padding:0; font-size:14px; font-weight:680; margin-bottom:8px; }
+  .mode-list { display:flex; flex-wrap:wrap; gap:8px; margin-bottom:16px; }
+  .mode { display:flex; align-items:center; gap:8px; margin:0; padding:7px 11px; border:1px solid var(--line); border-radius:6px; cursor:pointer; }
+  .mode:has(input:checked) { color:var(--blue); background:#edf4ff; border-color:var(--blue); }
+  .mode input { margin:0; accent-color:var(--blue); }
+  .date-row { display:grid; grid-template-columns:1fr 1fr; gap:8px; }
+  .date-row select { padding-inline:8px; font-size:14px; }
+  #last-group { margin-top:12px; }
+  .date-preview { margin-top:12px; padding:8px 10px; color:var(--dark); background:var(--paper); border-radius:6px; font-size:14px; }
+  .jobs { margin-bottom:16px; padding-bottom:8px; border-bottom:1px solid var(--line); }
+  input[type="file"] { font-size:14px; height:auto; }
+  .status button { background:#fff; color:var(--dark); }
+  .status button:hover { background:#dbe6fa; }
+  button { width:100%; margin-top:24px; border:0; border-radius:6px; padding:12px 14px; font-weight:690; color:white; background:var(--blue); cursor:pointer; }
+  button:hover { background:#0b3c9c; }
+  button:disabled { cursor:wait; background:#526681; }
+  .status p { color:#dbe6fa; min-height:52px; overflow-wrap:anywhere; }
+  progress { width:100%; height:10px; appearance:none; margin:16px 0; border:0; border-radius:10px; overflow:hidden; color:#8ed9c7; background:#394e72; }
+  progress::-webkit-progress-bar { background:#394e72; }
+  progress::-webkit-progress-value { background:#8ed9c7; }
+  progress::-moz-progress-bar { background:#8ed9c7; }
+  dl { display:grid; grid-template-columns:1fr 1fr; gap:12px; margin:12px 0 0; padding-top:12px; border-top:1px solid #556989; }
+  dt { font-size:13px; color:#dbe6fa; }
+  dd { margin:0; font-size:28px; font-weight:650; font-variant-numeric:tabular-nums; }
+  .layout .detail { margin-top:12px; min-height:0; font-size:14px; }
+  .detail:empty { display:none; }
+  @media (max-width:680px) { main { width:calc(100% - 32px); } header { padding-bottom:18px; margin-bottom:18px; } .layout { grid-template-columns:1fr; gap:14px; } }
+  @media (max-width:345px) { .date-row { grid-template-columns:1fr; } }
+</style>
+</head>
+<body>
+<main>
+  <header>
+    <h1>Xuất bán lẻ MISA</h1>
+    <p>Tải một ZIP cho tất cả cửa hàng trực tiếp đang hoạt động. Excel được xếp theo cửa hàng và tháng.</p>
+  </header>
+  <section id="local-launch" class="launch-panel" aria-labelledby="launch-title">
+    <h2 id="launch-title">Mở công cụ xuất trên máy bạn</h2>
+    <p>Chạy <code>Mo-xuat-MISA.cmd</code> trong thư mục <code>misa-retail</code>, rồi bấm nút bên dưới để mở trang nhập token và tải Excel.</p>
+    <a class="launch-button" href="http://127.0.0.1:8766/">Mở trang xuất MISA</a>
+  </section>
+  <div id="export-layout" class="layout" hidden>
+    <form id="export" autocomplete="off">
+      <h2>Tải dữ liệu bán lẻ</h2>
+      <fieldset class="jobs">
+        <legend>Chọn thao tác</legend>
+        <div class="mode-list">
+          <label class="mode"><input type="radio" name="job-mode" value="export" id="new-export" checked> Xuất theo tháng</label>
+          <label class="mode"><input type="radio" name="job-mode" value="retry" id="retry-mode"> Tải lại phần lỗi</label>
+        </div>
+      </fieldset>
+      <label for="token">Token HQ</label>
+      <input id="token" type="password" required spellcheck="false" maxlength="12000" autocomplete="off" aria-describedby="token-note">
+      <p class="field-note" id="token-note">Dùng token của tài khoản có quyền xuất bán lẻ MISA. Trang không lưu token.</p>
+      <fieldset id="export-fields">
+      <fieldset>
+        <legend>Thời gian xuất</legend>
+        <div class="mode-list">
+          <label class="mode"><input type="radio" name="mode" value="single" checked> Một tháng</label>
+          <label class="mode"><input type="radio" name="mode" value="range" id="range-mode"> Nhiều tháng</label>
+        </div>
+      </fieldset>
+      <fieldset>
+        <legend id="first-label">Tháng cần xuất</legend>
+        <div class="date-row">
+          <select id="first-month" aria-label="Tháng bắt đầu" required></select>
+          <select id="first-year" aria-label="Năm bắt đầu" required></select>
+        </div>
+      </fieldset>
+      <fieldset id="last-group" hidden disabled>
+        <legend>Đến tháng</legend>
+        <div class="date-row">
+          <select id="last-month" aria-label="Tháng kết thúc" required></select>
+          <select id="last-year" aria-label="Năm kết thúc" required></select>
+        </div>
+      </fieldset>
+      <p id="date-preview" class="date-preview" aria-live="polite"></p>
+      </fieldset>
+      <fieldset id="retry-fields" hidden disabled>
+        <label for="report">Báo cáo xuất lần trước</label>
+        <input type="file" id="report" accept=".txt,text/plain" aria-describedby="report-hint" required>
+        <p id="report-hint" class="field-note">Chọn Ket-qua-xuat.txt sau khi giải nén ZIP lần trước. Trang chỉ tải lại các phần có lỗi.</p>
+        <p id="recent-report" class="date-preview" hidden></p>
+      </fieldset>
+      <button id="submit" type="submit">Xuất và tải ZIP</button>
+    </form>
+    <section class="status" aria-labelledby="status-title">
+      <h2 id="status-title">Tiến độ xuất</h2>
+      <p id="message" role="status">Chưa có lượt xuất.</p>
+      <progress id="progress" value="0" max="1" aria-label="Tiến độ xuất"></progress>
+      <dl>
+        <div><dt id="processed-label">Cửa hàng × tháng đã xử lý</dt><dd id="processed">0 / 0</dd></div>
+        <div><dt>File Excel đã tạo</dt><dd id="files">0</dd></div>
+      </dl>
+      <p id="detail" class="detail" role="status"></p>
+      <button type="button" id="retry-recent" hidden>Tải lại phần lỗi của lượt này</button>
+    </section>
+  </div>
+</main>
+<script>
+  const byId = id => document.getElementById(id);
+  const isLocal = location.origin === byId('local-launch').querySelector('a').origin;
+  byId('local-launch').hidden = isLocal;
+  byId('export-layout').hidden = !isLocal;
+  const form = byId('export');
+  const token = byId('token');
+  const rangeMode = byId('range-mode');
+  const first = { month: byId('first-month'), year: byId('first-year') };
+  const last = { month: byId('last-month'), year: byId('last-year') };
+  const lastGroup = byId('last-group');
+  const datePreview = byId('date-preview');
+  const retryMode = byId('retry-mode');
+  const exportFields = byId('export-fields');
+  const retryFields = byId('retry-fields');
+  const reportInput = byId('report');
+  const recentReport = byId('recent-report');
+  const retryRecent = byId('retry-recent');
+  let retryLines = [];
+  let useRecent = false;
+  const button = byId('submit');
+  const message = byId('message');
+  const detail = byId('detail');
+  const progress = byId('progress');
+  const current = new Intl.DateTimeFormat('sv-SE', {
+    timeZone: 'Asia/Ho_Chi_Minh', year: 'numeric', month: '2-digit',
+  }).format();
+  const previous = new Date(Date.parse(current + '-01T00:00:00Z') - 86400000).toISOString().slice(0, 7);
+  const [currentYear, currentMonth] = current.split('-');
+  const [previousYear, previousMonth] = previous.split('-');
+  for (const picker of [first, last]) {
+    for (let year = Number(currentYear); year >= 2000; year--) {
+      picker.year.add(new Option(String(year), String(year)));
+    }
+    for (let month = 1; month <= 12; month++) {
+      picker.month.add(new Option('Tháng ' + month, String(month).padStart(2, '0')));
+    }
+    picker.year.value = previousYear;
+    picker.month.value = previousMonth;
+  }
+
+  const valueOf = picker => picker.year.value + '-' + picker.month.value;
+  const displayDate = date => date.toISOString().slice(0, 10).split('-').reverse().join('/');
+
+  function constrainMonth(picker, minimum = '01') {
+    const maximum = picker.year.value === currentYear ? currentMonth : '12';
+    for (const option of picker.month.options) {
+      option.disabled = option.value < minimum || option.value > maximum;
+    }
+    if (picker.month.value < minimum) picker.month.value = minimum;
+    if (picker.month.value > maximum) picker.month.value = maximum;
+  }
+
+  function updateDates() {
+    constrainMonth(first);
+    const isRange = rangeMode.checked;
+    byId('first-label').textContent = isRange ? 'Từ tháng' : 'Tháng cần xuất';
+    lastGroup.hidden = lastGroup.disabled = !isRange;
+    const start = valueOf(first);
+    for (const option of last.year.options) option.disabled = option.value < first.year.value;
+    if (last.year.value < first.year.value) last.year.value = first.year.value;
+    constrainMonth(last, last.year.value === first.year.value ? first.month.value : '01');
+    const end = isRange ? valueOf(last) : start;
+    const startDate = new Date(start + '-01T00:00:00Z');
+    const endDate = new Date(end + '-01T00:00:00Z');
+    endDate.setUTCMonth(endDate.getUTCMonth() + 1, 0);
+    datePreview.textContent = 'Từ ' + displayDate(startDate) + ' đến hết ' + displayDate(endDate);
+    return { first: start, last: end };
+  }
+
+  function updateMode() {
+    const retrying = retryMode.checked;
+    exportFields.hidden = exportFields.disabled = retrying;
+    retryFields.hidden = retryFields.disabled = !retrying;
+    recentReport.hidden = !useRecent;
+    recentReport.textContent = useRecent ? 'Đã chọn ' + retryLines.length + ' phần lỗi của lượt vừa chạy.' : '';
+    reportInput.required = !useRecent;
+    if (!button.disabled) button.textContent = retrying ? 'Tải ZIP phần lỗi' : 'Xuất và tải ZIP';
+    updateDates();
+  }
+
+  retryRecent.addEventListener('click', () => {
+    retryMode.checked = true;
+    useRecent = true;
+    reportInput.value = '';
+    updateMode();
+    token.focus();
+  });
+  reportInput.addEventListener('change', () => { useRecent = false; });
+  form.addEventListener('change', updateMode);
+  updateMode();
+
+  async function getJson(url, options) {
+    const response = await fetch(url, options);
+    const data = await response.json();
+    if (!response.ok) throw new Error(data.error || 'Không xử lý được yêu cầu.');
+    return data;
+  }
+
+  function render(state) {
+    byId('processed-label').textContent = state.isRetry ? 'Phần lỗi đã xử lý' : 'Cửa hàng × tháng đã xử lý';
+    byId('processed').textContent = state.done + ' / ' + state.total;
+    retryRecent.hidden = !['partial', 'error'].includes(state.phase) || !state.retryLines?.length;
+    if (!retryRecent.hidden) retryLines = state.retryLines;
+    byId('files').textContent = state.files;
+    progress.max = state.total || 1;
+    progress.value = state.done;
+    const labels = {
+      ready: 'Đang bắt đầu tải ZIP…',
+      running: state.current ? 'Đang xuất ' + state.current : 'Đang lấy danh sách cửa hàng trực tiếp…',
+      error: 'Lượt xuất đã dừng.',
+      partial: 'Xuất một phần. ZIP chứa các file đã tạo và báo cáo lỗi.',
+      done: state.files ? 'Đã tạo xong ZIP.' : 'Không có Excel trong khoảng tháng đã chọn.',
+    };
+    message.textContent = labels[state.phase] || '';
+    detail.textContent = [state.detail, state.empty ? state.empty + ' lượt không có dữ liệu.' : '',
+      state.warnings ? state.warnings + ' file có cảnh báo C03.' : '',
+      state.failed ? state.failed + ' lượt có lỗi.' : ''].filter(Boolean).join(' ');
+  }
+
+  form.addEventListener('submit', async event => {
+    event.preventDefault();
+    if (!isLocal) return;
+    button.disabled = true;
+    button.textContent = 'Đang xuất…';
+    render({ phase: 'ready', done: 0, total: 0, files: 0, isRetry: retryMode.checked });
+    try {
+      let selection;
+      if (retryMode.checked) {
+        const file = reportInput.files[0];
+        if (!useRecent && (!file || file.size > 1024 * 1024)) {
+          throw new Error('Chọn tệp Ket-qua-xuat.txt tối đa 1 MB.');
+        }
+        selection = { retryReport: useRecent ? retryLines.join('\n') : await file.text() };
+        useRecent = false;
+      } else {
+        selection = updateDates();
+      }
+      const payload = JSON.stringify({ token: token.value, ...selection });
+      const { id } = await getJson('/jobs', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' }, body: payload,
+      });
+      token.value = '';
+      const download = document.createElement('a');
+      download.href = '/download/' + id;
+      download.download = '';
+      document.body.append(download);
+      download.click();
+      download.remove();
+      let state;
+      do {
+        await new Promise(resolve => setTimeout(resolve, 900));
+        state = await getJson('/status/' + id);
+        render(state);
+      } while (state.phase === 'ready' || state.phase === 'running');
+    } catch (error) {
+      message.textContent = 'Không thể tiếp tục lượt xuất.';
+      detail.textContent = error.message;
+    } finally {
+      button.disabled = false;
+      updateMode();
+    }
+  });
+</script>
+</body>
+</html>
