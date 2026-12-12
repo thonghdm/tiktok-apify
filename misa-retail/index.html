@@ -120,7 +120,7 @@
   </div>
 </main>
 <script type="module">
-  import { hqRequest, requestWithRetry, monthRanges, parseRetryReport, exportFiles, makeZip } from './export.mjs';
+  import { hqRequest, requestWithRetry, monthRanges, parseRetryReport, exportFiles, makeZip } from './export.mjs?v=ab5214b';
   const byId = id => document.getElementById(id);
   const useServer = document.documentElement.hasAttribute('data-server');
   const form = byId('export');
