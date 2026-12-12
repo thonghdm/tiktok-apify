@@ -119,9 +119,10 @@
     </section>
   </div>
 </main>
-<script>
+<script type="module">
+  import { hqRequest, requestWithRetry, monthRanges, parseRetryReport, exportFiles, makeZip } from './export.mjs';
   const byId = id => document.getElementById(id);
-  let apiOrigin;
+  const useServer = document.documentElement.hasAttribute('data-server');
   const form = byId('export');
   const token = byId('token');
   const rangeMode = byId('range-mode');
@@ -210,35 +211,59 @@
   updateMode();
 
   async function getJson(url, options) {
-    const response = await fetch(new URL(url, apiOrigin), options);
+    const response = await fetch(url, options);
     const data = await response.json();
     if (!response.ok) throw new Error(data.error || 'Không xử lý được yêu cầu.');
     return data;
   }
 
-  async function connectExporter() {
+  token.disabled = false;
+  button.disabled = false;
+  message.textContent = 'Chưa có lượt xuất.';
+  updateMode();
+
+  async function exportInBrowser(selection, rawToken) {
+    const credential = rawToken.trim().replace(/^Bearer\s+/i, '');
+    if (!credential) throw new Error('Hãy nhập token HQ.');
+    const retries = selection.retryReport === undefined ? undefined : parseRetryReport(selection.retryReport);
+    if (retries && !retries.length) throw new Error('Báo cáo không có phần lỗi để tải lại.');
+    const ranges = retries ?? monthRanges(selection.first, selection.last);
+    const state = {
+      phase: 'running', current: '', done: 0, total: 0, files: 0, failed: 0, empty: 0,
+      warnings: 0, detail: '', retryLines: [], isRetry: Boolean(retries),
+    };
+    const signal = new AbortController().signal;
+    render(state);
+    const progressTimer = setInterval(() => render(state), 400);
     try {
-      const response = await fetch('./hosting.json', { cache: 'no-store' });
-      const config = response.ok ? await response.json() : {};
-      if (!config.apiOrigin) {
-        message.textContent = 'Trang này chưa có địa chỉ dịch vụ xuất MISA.';
-        return;
+      const directory = await requestWithRetry(
+        () => hqRequest('ops.acctFranchiseStores', undefined, credential, signal), signal, state,
+      );
+      if (!Array.isArray(directory)) throw new Error('HQ trả danh sách cửa hàng sai định dạng.');
+      const job = { token: credential, ranges, retries, state, directory };
+      const chunks = [];
+      for await (const chunk of makeZip(exportFiles(job, hqRequest, signal))) {
+        chunks.push(new Blob([chunk]));
       }
-      const url = new URL(config.apiOrigin);
-      const local = url.origin === location.origin && url.hostname === '127.0.0.1';
-      if (url.origin !== config.apiOrigin || (!local && url.protocol !== 'https:')) throw new Error();
-      const health = await fetch(url.origin + '/healthz', { cache: 'no-store' });
-      if (!health.ok || (await health.json()).service !== 'misa-retail') throw new Error();
-      apiOrigin = url.origin;
-      token.disabled = false;
-      button.disabled = false;
-      message.textContent = 'Chưa có lượt xuất.';
-      updateMode();
-    } catch {
-      message.textContent = 'Không kết nối được dịch vụ xuất MISA.';
+      const archive = new Blob(chunks, { type: 'application/zip' });
+      const prefix = retries ? 'MISA_Tai_lai_phan_loi_' : 'MISA_Ban_le_Truc_tiep_';
+      const link = document.createElement('a');
+      link.href = URL.createObjectURL(archive);
+      link.download = prefix + ranges[0].month + '_' + ranges.at(-1).month + '.zip';
+      document.body.append(link);
+      link.click();
+      link.remove();
+      setTimeout(() => URL.revokeObjectURL(link.href), 60_000);
+      render(state);
+    } catch (error) {
+      if (error instanceof TypeError && !state.total) {
+        throw new Error('Trình duyệt chưa kết nối được với HQ. Kiểm tra mạng và quyền CORS của trang xuất MISA.');
+      }
+      throw error;
+    } finally {
+      clearInterval(progressTimer);
     }
   }
-  connectExporter();
 
   function render(state) {
     byId('processed-label').textContent = state.isRetry ? 'Phần lỗi đã xử lý' : 'Cửa hàng × tháng đã xử lý';
@@ -263,7 +288,6 @@
 
   form.addEventListener('submit', async event => {
     event.preventDefault();
-    if (!apiOrigin) return;
     button.disabled = true;
     button.textContent = 'Đang xuất…';
     render({ phase: 'ready', done: 0, total: 0, files: 0, isRetry: retryMode.checked });
@@ -279,13 +303,19 @@
       } else {
         selection = updateDates();
       }
+      if (!useServer) {
+        const rawToken = token.value;
+        token.value = '';
+        await exportInBrowser(selection, rawToken);
+        return;
+      }
       const payload = JSON.stringify({ token: token.value, ...selection });
       const { id } = await getJson('/jobs', {
         method: 'POST', headers: { 'Content-Type': 'application/json' }, body: payload,
       });
       token.value = '';
       const download = document.createElement('a');
-      download.href = new URL('/download/' + id, apiOrigin);
+      download.href = '/download/' + id;
       download.download = '';
       document.body.append(download);
       download.click();
