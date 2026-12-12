@@ -1,0 +1,15 @@
+services:
+  - type: web
+    name: huiyi-misa-retail-export
+    runtime: node
+    plan: free
+    region: singapore
+    branch: main
+    buildCommand: node --check misa-retail/server.mjs
+    startCommand: node misa-retail/server.mjs
+    healthCheckPath: /healthz
+    envVars:
+      - key: NODE_VERSION
+        value: "24.24.0"
+      - key: MISA_WEB_ORIGIN
+        value: https://thonghdm.github.io

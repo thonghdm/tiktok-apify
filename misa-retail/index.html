@@ -3,6 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="referrer" content="no-referrer">
 <title>Xuất bán lẻ MISA</title>
 <style>
   :root { color-scheme: light; --paper:#f1f5fa; --white:#fff; --ink:#14243d; --muted:#475a73; --line:#cbd6e5; --blue:#164fbc; --dark:#172c51; }
@@ -15,11 +16,6 @@
   p { margin:0; }
   header p { color:var(--muted); font-size:clamp(15px,2vw,19px); max-width:60ch; }
   .layout { display:grid; grid-template-columns:1.15fr 1fr; align-items:stretch; gap:20px; }
-  .layout[hidden] { display:none; }
-  .launch-panel { max-width:560px; background:var(--white); border:1px solid var(--line); border-radius:12px; padding:clamp(20px,4vw,35px); }
-  .launch-panel p { color:var(--muted); }
-  .launch-button { display:inline-block; margin-top:18px; padding:12px 14px; color:white; background:var(--blue); border-radius:6px; text-decoration:none; font-weight:690; }
-  .launch-button:hover { background:#0b3c9c; }
   form, .status { border-radius:12px; padding:clamp(20px,4vw,35px); min-width:0; }
   form { background:var(--white); border:1px solid var(--line); }
   .status { background:var(--dark); color:#fff; }
@@ -65,12 +61,7 @@
     <h1>Xuất bán lẻ MISA</h1>
     <p>Tải một ZIP cho tất cả cửa hàng trực tiếp đang hoạt động. Excel được xếp theo cửa hàng và tháng.</p>
   </header>
-  <section id="local-launch" class="launch-panel" aria-labelledby="launch-title">
-    <h2 id="launch-title">Mở công cụ xuất trên máy bạn</h2>
-    <p>Chạy <code>Mo-xuat-MISA.cmd</code> trong thư mục <code>misa-retail</code>, rồi bấm nút bên dưới để mở trang nhập token và tải Excel.</p>
-    <a class="launch-button" href="http://127.0.0.1:8766/">Mở trang xuất MISA</a>
-  </section>
-  <div id="export-layout" class="layout" hidden>
+  <div class="layout">
     <form id="export" autocomplete="off">
       <h2>Tải dữ liệu bán lẻ</h2>
       <fieldset class="jobs">
@@ -81,7 +72,7 @@
         </div>
       </fieldset>
       <label for="token">Token HQ</label>
-      <input id="token" type="password" required spellcheck="false" maxlength="12000" autocomplete="off" aria-describedby="token-note">
+      <input id="token" type="password" required disabled spellcheck="false" maxlength="12000" autocomplete="off" aria-describedby="token-note">
       <p class="field-note" id="token-note">Dùng token của tài khoản có quyền xuất bán lẻ MISA. Trang không lưu token.</p>
       <fieldset id="export-fields">
       <fieldset>
@@ -113,11 +104,11 @@
         <p id="report-hint" class="field-note">Chọn Ket-qua-xuat.txt sau khi giải nén ZIP lần trước. Trang chỉ tải lại các phần có lỗi.</p>
         <p id="recent-report" class="date-preview" hidden></p>
       </fieldset>
-      <button id="submit" type="submit">Xuất và tải ZIP</button>
+      <button id="submit" type="submit" disabled>Xuất và tải ZIP</button>
     </form>
     <section class="status" aria-labelledby="status-title">
       <h2 id="status-title">Tiến độ xuất</h2>
-      <p id="message" role="status">Chưa có lượt xuất.</p>
+      <p id="message" role="status">Đang kết nối dịch vụ xuất MISA…</p>
       <progress id="progress" value="0" max="1" aria-label="Tiến độ xuất"></progress>
       <dl>
         <div><dt id="processed-label">Cửa hàng × tháng đã xử lý</dt><dd id="processed">0 / 0</dd></div>
@@ -130,9 +121,7 @@
 </main>
 <script>
   const byId = id => document.getElementById(id);
-  const isLocal = location.origin === byId('local-launch').querySelector('a').origin;
-  byId('local-launch').hidden = isLocal;
-  byId('export-layout').hidden = !isLocal;
+  let apiOrigin;
   const form = byId('export');
   const token = byId('token');
   const rangeMode = byId('range-mode');
@@ -221,11 +210,35 @@
   updateMode();
 
   async function getJson(url, options) {
-    const response = await fetch(url, options);
+    const response = await fetch(new URL(url, apiOrigin), options);
     const data = await response.json();
     if (!response.ok) throw new Error(data.error || 'Không xử lý được yêu cầu.');
     return data;
   }
+
+  async function connectExporter() {
+    try {
+      const response = await fetch('./hosting.json', { cache: 'no-store' });
+      const config = response.ok ? await response.json() : {};
+      if (!config.apiOrigin) {
+        message.textContent = 'Trang này chưa có địa chỉ dịch vụ xuất MISA.';
+        return;
+      }
+      const url = new URL(config.apiOrigin);
+      const local = url.origin === location.origin && url.hostname === '127.0.0.1';
+      if (url.origin !== config.apiOrigin || (!local && url.protocol !== 'https:')) throw new Error();
+      const health = await fetch(url.origin + '/healthz', { cache: 'no-store' });
+      if (!health.ok || (await health.json()).service !== 'misa-retail') throw new Error();
+      apiOrigin = url.origin;
+      token.disabled = false;
+      button.disabled = false;
+      message.textContent = 'Chưa có lượt xuất.';
+      updateMode();
+    } catch {
+      message.textContent = 'Không kết nối được dịch vụ xuất MISA.';
+    }
+  }
+  connectExporter();
 
   function render(state) {
     byId('processed-label').textContent = state.isRetry ? 'Phần lỗi đã xử lý' : 'Cửa hàng × tháng đã xử lý';
@@ -250,7 +263,7 @@
 
   form.addEventListener('submit', async event => {
     event.preventDefault();
-    if (!isLocal) return;
+    if (!apiOrigin) return;
     button.disabled = true;
     button.textContent = 'Đang xuất…';
     render({ phase: 'ready', done: 0, total: 0, files: 0, isRetry: retryMode.checked });
@@ -272,7 +285,7 @@
       });
       token.value = '';
       const download = document.createElement('a');
-      download.href = '/download/' + id;
+      download.href = new URL('/download/' + id, apiOrigin);
       download.download = '';
       document.body.append(download);
       download.click();

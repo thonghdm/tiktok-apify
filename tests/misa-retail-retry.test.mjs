@@ -59,3 +59,70 @@ test('copies the same request once after 524 and records an unsuccessful retry',
     code, from: '2026-04-01', to: '2026-04-30',
   })));
 });
+
+
+test('hosted app allows the Pages origin and isolates authorized ZIP jobs', async t => {
+  const pages = 'https://thonghdm.github.io';
+  const server = createApp(async (method, input, token) => {
+    if (token === 'bad.token') throw Object.assign(new Error('Token HQ không hợp lệ.'), { status: 401 });
+    const code = token === 'second.token' ? 'T003' : 'T002';
+    if (method === 'ops.acctFranchiseStores') return [{ code, active: true, ownership: 'direct' }];
+    if (method === 'ops.acctC03Plan') return { parts: [input] };
+    return { base64: 'UEsDBA==' };
+  }, { webOrigin: pages });
+  server.listen(0, '127.0.0.1');
+  await once(server, 'listening');
+  t.after(() => server.close());
+
+  const base = 'http://127.0.0.1:' + server.address().port;
+  const config = await (await fetch(base + '/hosting.json')).json();
+  assert.equal(config.apiOrigin, base);
+  const preflight = origin => fetch(base + '/jobs', {
+    method: 'OPTIONS',
+    headers: { origin, 'Access-Control-Request-Method': 'POST', 'Access-Control-Request-Headers': 'content-type' },
+  });
+  const allowed = await preflight(pages);
+  assert.equal(allowed.status, 204);
+  assert.equal(allowed.headers.get('access-control-allow-origin'), pages);
+  const denied = await preflight('https://example.com');
+  assert.equal(denied.status, 403);
+  assert.equal(denied.headers.get('access-control-allow-origin'), null);
+  const health = await fetch(base + '/healthz', { headers: { origin: pages } });
+  assert.equal(health.headers.get('access-control-allow-origin'), pages);
+  assert.equal((await health.json()).service, 'misa-retail');
+
+  const start = token => fetch(base + '/jobs', {
+    method: 'POST',
+    headers: { origin: pages, 'Content-Type': 'application/json' },
+    body: JSON.stringify({ token, first: '2026-04', last: '2026-04' }),
+  });
+  assert.equal((await start('bad.token')).status, 401);
+  const first = await start('first.token');
+  const second = await start('second.token');
+  assert.equal(first.status, 201);
+  assert.equal(second.status, 201);
+  assert.equal((await start('first.token')).status, 409);
+  const identifiers = await Promise.all([first.json(), second.json()]);
+  assert.notEqual(identifiers[0].id, identifiers[1].id);
+  const firstId = identifiers[0].id;
+  const statusFromWrongOrigin = await fetch(base + '/status/' + firstId, {
+    headers: { origin: 'https://example.com' },
+  });
+  assert.equal(statusFromWrongOrigin.status, 403);
+  const archives = await Promise.all(identifiers.map(async ({ id }) => {
+    const download = await fetch(base + '/download/' + id, {
+      headers: { 'sec-fetch-site': 'cross-site', 'sec-fetch-mode': 'navigate' },
+    });
+    assert.equal(download.status, 200);
+    assert.match(download.headers.get('content-disposition'), /^attachment;/);
+    const zip = Buffer.from(await download.arrayBuffer());
+    const status = await fetch(base + '/status/' + id, { headers: { origin: pages } });
+    assert.equal(status.headers.get('access-control-allow-origin'), pages);
+    assert.equal((await status.json()).phase, 'done');
+    return zip;
+  }));
+  assert.ok(archives[0].includes('T002/2026-04/'));
+  assert.ok(!archives[0].includes('T003/2026-04/'));
+  assert.ok(archives[1].includes('T003/2026-04/'));
+  assert.ok(!archives[1].includes('T002/2026-04/'));
+});

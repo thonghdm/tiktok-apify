@@ -1,6 +1,6 @@
 import { createServer } from 'node:http';
 import { execFile } from 'node:child_process';
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { Readable } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
@@ -142,7 +142,7 @@ function slowExport(error) {
 }
 
 async function* exportFiles(job, api, signal) {
-  const { state, ranges, token, retries } = job;
+  const { state, ranges, token, retries, directory } = job;
   const call = (name, input) => requestWithRetry(() => api(name, input, token, signal), signal, state);
   const report = [
     'Xuất bán lẻ MISA • Cửa hàng trực tiếp',
@@ -151,8 +151,6 @@ async function* exportFiles(job, api, signal) {
     '',
   ];
   try {
-    const directory = await call('ops.acctFranchiseStores');
-    if (!Array.isArray(directory)) throw failure(502, 'HQ trả danh sách cửa hàng sai định dạng.');
     const stores = [...new Set(directory
       .filter(store => store.active === true && store.ownership === 'direct' && storePattern.test(store.code))
       .map(store => store.code))].sort();
@@ -318,10 +316,12 @@ async function* makeZip(files) {
   yield end;
 }
 
-export function createApp(api = hqRequest) {
-  let job;
+export function createApp(api = hqRequest, { publicOrigin, webOrigin } = {}) {
+  const jobs = new Map();
+  const activeTokens = new Set();
+  const busy = () => activeTokens.size >= 4;
   return createServer(async (req, res) => {
-    const origin = 'http://127.0.0.1:' + req.socket.localPort;
+    const origin = publicOrigin ?? 'http://127.0.0.1:' + req.socket.localPort;
     const json = (status, data) => {
       res.writeHead(status, { 'Content-Type': 'application/json; charset=utf-8' });
       res.end(JSON.stringify(data));
@@ -331,21 +331,40 @@ export function createApp(api = hqRequest) {
     res.setHeader('Referrer-Policy', 'no-referrer');
     res.setHeader('Cross-Origin-Resource-Policy', 'same-origin');
     res.setHeader('Content-Security-Policy', "default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; connect-src 'self'; base-uri 'none'; frame-ancestors 'none'; form-action 'none'");
-    if (req.headers.host !== new URL(origin).host || req.headers['sec-fetch-site'] === 'cross-site') {
-      return json(403, { error: 'Chỉ mở trang tại ' + origin + '.' });
+    if (req.method === 'GET' && req.url === '/healthz' && !req.headers.origin) {
+      return json(200, { service: 'misa-retail' });
     }
+    if (req.headers.host !== new URL(origin).host) {
+      return json(403, { error: 'Máy chủ không nhận diện địa chỉ này.' });
+    }
+
+    const caller = req.headers.origin;
+    const fromApp = caller === origin || Boolean(webOrigin && caller === webOrigin);
+    if (caller && !fromApp) return json(403, { error: 'Địa chỉ web không được phép gọi công cụ xuất.' });
+    if (fromApp && caller !== origin) {
+      res.setHeader('Access-Control-Allow-Origin', caller);
+      res.setHeader('Vary', 'Origin');
+      res.setHeader('Cross-Origin-Resource-Policy', 'cross-origin');
+    }
+    if (req.method === 'OPTIONS' && fromApp && req.url === '/jobs') {
+      res.writeHead(204, {
+        'Access-Control-Allow-Methods': 'POST',
+        'Access-Control-Allow-Headers': 'Content-Type',
+      });
+      return res.end();
+    }
+
     try {
+      if (req.method === 'GET' && req.url === '/healthz') return json(200, { service: 'misa-retail' });
+      if (req.method === 'GET' && req.url === '/hosting.json') return json(200, { apiOrigin: origin });
       if (req.method === 'GET' && req.url === '/') {
         const html = await readFile(new URL('index.html', import.meta.url));
         res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
         return res.end(html);
       }
       if (req.method === 'POST' && req.url === '/jobs') {
-        if (req.headers.origin !== origin || req.headers['content-type'] !== 'application/json') {
+        if (!fromApp || req.headers['content-type'] !== 'application/json') {
           return json(403, { error: 'Hãy tạo lượt xuất từ trang này.' });
-        }
-        if (job && ['ready', 'running'].includes(job.state.phase)) {
-          return json(409, { error: 'Một lượt xuất đang chạy. Hãy chờ hoàn tất hoặc hủy tải ZIP.' });
         }
         const chunks = [];
         let length = 0;
@@ -378,18 +397,39 @@ export function createApp(api = hqRequest) {
           ranges = monthRanges(first, last);
         }
         const state = { phase: 'ready', done: 0, total: 0, files: 0, failed: 0, empty: 0, warnings: 0, current: '', detail: '', retryLines: [], isRetry: Boolean(retries) };
-        const pending = { id: randomUUID(), token, ranges, retries, state };
-        job = pending;
-        setTimeout(() => {
-          if (pending.state.phase !== 'ready') return;
-          pending.token = '';
-          pending.state.phase = 'error';
-          pending.state.detail = 'Trình duyệt chưa bắt đầu tải ZIP. Hãy chạy lại.';
-        }, 60_000).unref();
-        return json(201, { id: job.id });
+        const tokenKey = createHash('sha256').update(token).digest('hex');
+        if (activeTokens.has(tokenKey)) return json(409, { error: 'Token này đang có một lượt xuất.' });
+        if (busy()) return json(503, { error: 'Các lượt xuất đang bận. Vui lòng thử lại sau.' });
+        activeTokens.add(tokenKey);
+        try {
+          const auth = new AbortController();
+          res.once('close', () => { if (!res.writableFinished) auth.abort(); });
+          const directory = await requestWithRetry(
+            () => api('ops.acctFranchiseStores', undefined, token, auth.signal), auth.signal, state,
+          );
+          if (!Array.isArray(directory)) throw failure(502, 'HQ trả danh sách cửa hàng sai định dạng.');
+          const pending = { id: randomUUID(), token, tokenKey, ranges, retries, state, directory };
+          jobs.set(pending.id, pending);
+          pending.timer = setTimeout(() => {
+            activeTokens.delete(tokenKey);
+            jobs.delete(pending.id);
+          }, 60_000).unref();
+          return json(201, { id: pending.id });
+        } catch (error) {
+          activeTokens.delete(tokenKey);
+          if (!res.destroyed) return json(error.status || 502, { error: friendly(error) });
+          return;
+        }
       }
-      if (job && req.method === 'GET' && req.url === '/status/' + job.id) return json(200, job.state);
-      if (job && req.method === 'GET' && req.url === '/download/' + job.id && job.state.phase === 'ready') {
+      // The random job ID is a capability only issued after HQ authorizes the token.
+      const route = req.url.match(/^\/(status|download)\/([a-f0-9-]{36})$/);
+      const job = route ? jobs.get(route[2]) : undefined;
+      if (job && req.method === 'GET' && route[1] === 'status') {
+        if (req.headers['sec-fetch-site'] === 'cross-site' && !fromApp) return json(403, { error: 'Không thể đọc tiến độ từ trang này.' });
+        return json(200, job.state);
+      }
+      if (job && req.method === 'GET' && route[1] === 'download' && job.state.phase === 'ready') {
+        clearTimeout(job.timer);
         const active = job;
         active.state.phase = 'running';
         const abort = new AbortController();
@@ -408,6 +448,9 @@ export function createApp(api = hqRequest) {
           active.state.detail = abort.signal.aborted ? 'Tải ZIP đã bị hủy.' : 'Không tạo được tệp ZIP.';
         } finally {
           active.token = '';
+          active.directory = [];
+          activeTokens.delete(active.tokenKey);
+          setTimeout(() => jobs.delete(active.id), 10 * 60_000).unref();
         }
         return;
       }
@@ -420,12 +463,17 @@ export function createApp(api = hqRequest) {
 }
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
-  const port = 8766;
-  createApp().on('error', error => {
-    console.error(error.code === 'EADDRINUSE' ? 'Cong 8766 dang duoc su dung.' : error.message);
+  const port = Number(process.env.PORT ?? 8766);
+  const publicOrigin = process.env.MISA_PUBLIC_ORIGIN || process.env.RENDER_EXTERNAL_URL;
+  const webOrigin = process.env.MISA_WEB_ORIGIN;
+  if (publicOrigin && new URL(publicOrigin).origin !== publicOrigin) throw new Error('MISA_PUBLIC_ORIGIN phải là một origin HTTPS.');
+  if (publicOrigin && !publicOrigin.startsWith('https://')) throw new Error('Hosting MISA yêu cầu HTTPS.');
+  const host = publicOrigin ? '0.0.0.0' : '127.0.0.1';
+  createApp(hqRequest, { publicOrigin, webOrigin }).on('error', error => {
+    console.error(error.code === 'EADDRINUSE' ? 'Cổng ' + port + ' đang được sử dụng.' : error.message);
     process.exitCode = 1;
-  }).listen(port, '127.0.0.1', () => {
-    const url = 'http://127.0.0.1:' + port;
+  }).listen(port, host, () => {
+    const url = publicOrigin ?? 'http://127.0.0.1:' + port;
     console.log('Mo trang tai ' + url);
     if (process.argv.includes('--open') && process.platform === 'win32') {
       execFile('rundll32.exe', ['url.dll,FileProtocolHandler', url], { windowsHide: true });
